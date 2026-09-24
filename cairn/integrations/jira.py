@@ -11,8 +11,15 @@ from __future__ import annotations
 import itertools
 from dataclasses import dataclass, replace
 from typing import Callable, Optional, Protocol, runtime_checkable
+from urllib.parse import quote
 
 from ..errors import CairnError
+
+
+def _seg(value: object) -> str:
+    """Percent-encode a path segment so an untrusted issue key can't retarget the
+    request (matches GitHubApp._repo_path)."""
+    return quote(str(value), safe="")
 
 
 class JiraError(CairnError):
@@ -193,7 +200,7 @@ class JiraCloud:
 
     def get_issue(self, key: str) -> JiraIssue:
         resp = self._transport(HTTPRequest(
-            "GET", f"{self._base_url}/rest/api/3/issue/{key}", self._headers(),
+            "GET", f"{self._base_url}/rest/api/3/issue/{_seg(key)}", self._headers(),
         ))
         fields = resp.get("fields", {})
         return JiraIssue(
@@ -212,14 +219,14 @@ class JiraCloud:
         does not guess one on the caller's behalf.
         """
         self._transport(HTTPRequest(
-            "POST", f"{self._base_url}/rest/api/3/issue/{key}/transitions",
+            "POST", f"{self._base_url}/rest/api/3/issue/{_seg(key)}/transitions",
             self._headers(), {"transition": {"id": to_status}},
         ))
         return JiraTransition(key=key, to_status=to_status)
 
     def comment(self, key: str, body: str) -> JiraComment:
         self._transport(HTTPRequest(
-            "POST", f"{self._base_url}/rest/api/3/issue/{key}/comment",
+            "POST", f"{self._base_url}/rest/api/3/issue/{_seg(key)}/comment",
             self._headers(), {"body": body},
         ))
         return JiraComment(key=key, body=body)
@@ -237,6 +244,6 @@ class JiraCloud:
 
     def link_pr(self, key: str, pr_url: str) -> None:
         self._transport(HTTPRequest(
-            "POST", f"{self._base_url}/rest/api/3/issue/{key}/remotelink",
+            "POST", f"{self._base_url}/rest/api/3/issue/{_seg(key)}/remotelink",
             self._headers(), {"object": {"url": pr_url, "title": pr_url}},
         ))

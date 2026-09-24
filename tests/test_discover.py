@@ -27,3 +27,11 @@ def test_discover_assembles_the_environment(tmp_path):
 
 def test_discover_repos_handles_missing_root(tmp_path):
     assert discover_repos(tmp_path / "nope") == []
+
+
+def test_redact_remote_strips_embedded_credentials():
+    from cairn.discover.environment import _redact_remote
+    assert _redact_remote(
+        "https://x-access-token:SECRET@github.com/o/r.git") == "https://github.com/o/r.git"
+    assert _redact_remote("git@github.com:o/r.git") == "git@github.com:o/r.git"
+    assert _redact_remote(None) is None

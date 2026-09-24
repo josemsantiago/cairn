@@ -50,18 +50,29 @@ class FunctionTrigger:
         return self.handler(event)
 
 
-def _cron_field(spec: str, value: int) -> bool:
+# minute, hour, day-of-month, month, day-of-week — inclusive bounds per field.
+_CRON_BOUNDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+
+
+def _cron_field(spec: str, value: int, lo_bound: int, hi_bound: int) -> bool:
+    """Match one cron field, range-aware so `*/N` steps from the field's own low
+    bound (day-of-month `*/2` is odd days, not even) and `X-Y/S` doesn't crash."""
     for part in spec.split(","):
+        step = 1
+        if "/" in part:
+            part, step_s = part.split("/", 1)
+            step = int(step_s)
         if part == "*":
-            return True
-        if part.startswith("*/"):
-            if value % int(part[2:]) == 0:
-                return True
+            lo, hi = lo_bound, hi_bound
         elif "-" in part:
             lo, hi = (int(x) for x in part.split("-"))
-            if lo <= value <= hi:
+        elif step == 1:
+            if int(part) == value:
                 return True
-        elif int(part) == value:
+            continue
+        else:
+            lo, hi = int(part), hi_bound
+        if lo <= value <= hi and (value - lo) % step == 0:
             return True
     return False
 
@@ -81,16 +92,14 @@ class CronSchedule:
         self.minute, self.hour, self.dom, self.month, self.dow = parts
 
     def due(self, dt: datetime) -> bool:
+        fields = ((self.minute, dt.minute), (self.hour, dt.hour),
+                  (self.dom, dt.day), (self.month, dt.month))
+        for (spec, value), (lo, hi) in zip(fields, _CRON_BOUNDS[:4]):
+            if not _cron_field(spec, value, lo, hi):
+                return False
         cron_dow = (dt.weekday() + 1) % 7  # Python Mon=0 -> cron Sun=0
-        dow_ok = _cron_field(self.dow, cron_dow) or (
-            cron_dow == 0 and _cron_field(self.dow, 7))
-        return (
-            _cron_field(self.minute, dt.minute)
-            and _cron_field(self.hour, dt.hour)
-            and _cron_field(self.dom, dt.day)
-            and _cron_field(self.month, dt.month)
-            and dow_ok
-        )
+        return _cron_field(self.dow, cron_dow, 0, 7) or (
+            cron_dow == 0 and _cron_field(self.dow, 7, 0, 7))
 
 
 class TriggerBus:
@@ -118,13 +127,21 @@ class TriggerBus:
         for trigger in self._triggers:
             if not trigger.matches(event):
                 continue
+            # Kill switch is checked on every delivery, including a replay — an
+            # engaged switch stops all activity. Budget and the audit record run
+            # INSIDE the durable step, so a benign redelivery neither re-charges
+            # nor writes a duplicate TRIGGER row.
             if self.kill_switch is not None:
                 self.kill_switch.ensure_live()
-            if self.budget is not None:
-                self.budget.charge(steps=1)
-            self._record(event, trigger.name)
             key = idempotency_key("trigger", trigger.name, event.id)
-            results.append(self.runner.step(key, lambda t=trigger: t.handle(event)))
+
+            def _do(t=trigger):
+                if self.budget is not None:
+                    self.budget.charge(steps=1)
+                self._record(event, t.name)
+                return t.handle(event)
+
+            results.append(self.runner.step(key, _do))
         return results
 
     def _record(self, event: Event, trigger_name: str) -> None:

@@ -47,8 +47,11 @@ def default_stack(
     ledger = Ledger(db_path, signing_key=signing_key)
     prov = ProvenanceGraph(db_path)
     tracer = Tracer()
-    memory = Memory()
+    memory = Memory(db_path)
     # Past outcomes bias routing: reliability flows from memory into the bench.
+    # Snapshot semantics — the bench is enriched once here; episodes recorded
+    # during this process affect the next Stack, not this one. Rebuild the Stack
+    # (or re-apply) to pick up in-run learning.
     caps = memory.apply_reliability(load_bench(agents_dir, overrides=str(_CAPS_YAML)))
     router = Router(default_policy(), caps, ledger=ledger, provenance=prov, tracer=tracer)
     return Stack(ledger=ledger, provenance=prov, router=router,

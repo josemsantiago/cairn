@@ -70,10 +70,11 @@ def _link(graph: CodeGraph, rel: str, tree: ast.Module) -> None:
                 for target in graph.by_name(call):
                     if target != func_id and target.startswith("func:"):
                         graph.add_edge(func_id, target, "calls")
-        elif isinstance(node, (ast.Import, ast.ImportFrom)):
-            mod = getattr(node, "module", None)
-            if mod:
-                graph.add_edge(module_id, f"module:{mod}", "imports")
+        elif isinstance(node, ast.ImportFrom):
+            _import_edge(graph, module_id, node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                _import_edge(graph, module_id, alias.name)
 
 
 def _inside_class(tree: ast.Module, target: ast.AST) -> bool:
@@ -91,6 +92,19 @@ def _calls_in(func: ast.AST) -> set[str]:
             if name:
                 names.add(name)
     return names
+
+
+def _import_edge(graph: CodeGraph, module_id: str, dotted: str | None) -> None:
+    """Add an import edge only when the imported module is a file in this repo.
+
+    External imports (os, third-party) resolve to no node and are skipped rather
+    than left dangling.
+    """
+    if not dotted:
+        return
+    candidate = f"module:{dotted.replace('.', '/')}.py"
+    if graph.symbol(candidate) is not None:
+        graph.add_edge(module_id, candidate, "imports")
 
 
 def _name_of(node: ast.AST) -> str | None:

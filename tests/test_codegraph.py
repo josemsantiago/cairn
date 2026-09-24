@@ -37,3 +37,8 @@ def test_change_summary_feeds_the_router_band(tmp_path):
     from cairn.router import Signals
     assert band(Signals(files=deep["files"], fan_out=deep["fan_out"])) != "trivial" \
         or deep["fan_out"] >= leaf["fan_out"]
+
+
+def test_import_edges_resolve_intra_repo(tmp_path):
+    g = _write(tmp_path)
+    assert ("module:mid.py", "module:core.py", "imports") in g._edges

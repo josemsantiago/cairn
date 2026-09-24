@@ -54,3 +54,29 @@ def test_budget_ceiling_stops_dispatch():
     bus.dispatch(Event("cron", "s", "e1"))
     with pytest.raises(BudgetExceeded):
         bus.dispatch(Event("cron", "s", "e2"))
+
+
+def test_cron_step_on_one_based_fields():
+    assert CronSchedule("0 0 */2 * *").due(datetime(2026, 1, 1, 0, 0))       # day 1 (odd)
+    assert not CronSchedule("0 0 */2 * *").due(datetime(2026, 1, 2, 0, 0))   # day 2
+    assert CronSchedule("0 0 1 */3 *").due(datetime(2026, 4, 1, 0, 0))       # April
+    assert not CronSchedule("0 0 1 */3 *").due(datetime(2026, 3, 1, 0, 0))
+
+
+def test_cron_range_step_does_not_crash():
+    s = CronSchedule("1-5/2 * * * *")
+    assert s.due(datetime(2026, 1, 1, 0, 1))
+    assert s.due(datetime(2026, 1, 1, 0, 3))
+    assert not s.due(datetime(2026, 1, 1, 0, 2))
+
+
+def test_redelivery_does_not_recharge_budget_or_double_log():
+    bus, led = _bus(budget=BudgetGuard(Budget(max_steps=1)))
+    calls = []
+    bus.register(FunctionTrigger("t", lambda e: True,
+                                 lambda e: calls.append(1) or {"ok": 1}))
+    ev = Event("cron", "s", "e1")
+    bus.dispatch(ev)
+    bus.dispatch(ev)  # replay: no re-charge, no second TRIGGER record
+    assert calls == [1]
+    assert len(led.query(run_id="trigger:e1")) == 1

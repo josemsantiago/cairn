@@ -209,3 +209,17 @@ def test_repo_path_percent_encodes_each_segment():
     # owner/repo stays readable; any stray character is encoded, not interpolated raw
     assert GitHubApp._repo_path("acme/api") == "acme/api"
     assert GitHubApp._repo_path("a b/c#d") == "a%20b/c%23d"
+
+
+def test_jira_cloud_percent_encodes_the_issue_key():
+    captured = []
+
+    def ft(req):
+        captured.append(req)
+        return {}
+
+    jc = JiraCloud(base_url="https://x.atlassian.net", email="a@b.c",
+                   api_token="t", transport=ft)
+    jc.comment("OPS-1/../evil", "hi")
+    assert "%2F" in captured[0].url
+    assert "/../" not in captured[0].url
