@@ -87,3 +87,38 @@ and tool allowlists — not the cost/autonomy/reliability metadata the router ne
 network-addressable services. So we author a capability manifest (derived from the
 front-matter plus a small overrides file) and dispatch via the mechanisms we actually have
 (Task / SendMessage), reserving A2A for when real endpoints exist.
+
+## D10 — A real code graph, separate from the plan graph
+
+The plan/schedule DAG describes one run's control flow and is thrown away after.
+The code knowledge graph is persistent and queryable: symbols and calls, with a
+transitive blast-radius query. Keeping them separate is the point the critique made
+— conflating "the graph the run executes" with "the graph of what exists" is the
+error that made leerie's graph "not a graph." Call resolution is name-based and so
+an over-approximation, which is the safe direction for blast radius; a type-aware or
+tree-sitter extractor swaps in behind the same graph.
+
+## D11 — Memory feeds routing, and forgets on purpose
+
+Past run outcomes are recorded as episodes and read back as per-agent reliability,
+which the router already weights — so an agent that has passed gets routed more,
+with no re-derivation. The failure mode is stale memory, not missing memory, so
+episodes carry a logical timestamp and `expire()` ages them out; reliability
+excludes stale episodes. Memory ages, it does not accrete.
+
+## D12 — Ports now, heavier backends later
+
+The durable runner, the ledger/provenance store, and memory are behind narrow
+interfaces on purpose. The runner is a journaled replay engine that a Temporal or
+DBOS backend replaces without touching callers; the SQLite-backed graph stays behind
+the ledger API so a graph database (KùzuDB/Neo4j) is a storage swap, not a redesign.
+We ship the minimum that proves the shape and upgrade when scale demands it, rather
+than standing up four engines for a tool whose predecessor's sin was over-building.
+
+## D13 — Observability is typed decision spans, not stream dumps
+
+Every routing decision emits an OpenTelemetry-GenAI-shaped span carrying the verdict,
+the chosen option, the margin, and the rule — the "why was this chosen" the standard
+does not model — joined to the ledger by trace_id. The tracer is self-contained
+(in-memory + NDJSON); a real OTLP exporter drops in behind a lazy import. Logs record
+what happened; these spans record why, queryably.

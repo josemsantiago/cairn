@@ -63,15 +63,23 @@ a deterministic stub, BYO key), `security` (quarantine, capability manifests, au
 enforcement), `verify` (a dense, fail-closed gate that reads verdict tokens from
 heterogeneous verifiers), `style` (deterministic prose and test-smell linting),
 `durable` (a journaled step runner — replay, swappable for Temporal), `integrations`
-(Jira + GitHub behind ports, draft-only for security writes), `triggers` (the SRE-cron
-and CVE-to-branch flows), and `eval` (determinism, cost, and injection red-team meters).
+(Jira + GitHub behind ports, draft-only for security writes), `triggers` (the trigger/
+event bus with cron, plus the SRE-cron and CVE-to-branch flows), `govern` (budget
+ceilings + kill switch), `codegraph` (a Python code knowledge graph with blast-radius),
+`planner` (classify → decompose → schedule, with a plan cache), `memory` (run outcomes
+feeding routing, with a staleness guard), `observe` (typed OTel-GenAI decision spans),
+`discover` (read-only environment inventory), and `eval` (determinism, cost, and
+injection red-team meters).
 
 ## Status
 
-This is an MVP core, not a finished product. The heart and the modules above are
-implemented and tested. The durable runner, graph DB, and provider adapters are honest
-minimums behind ports meant to be swapped for Temporal, a graph database, and live SDKs.
-See `docs/` for the design and the decisions behind it.
+Phases 0–3 of the roadmap are implemented and tested (the spine, the CVE and SRE
+triggers with guardrails, the code knowledge graph and planner, and memory +
+observability). What remains is infrastructure and evidence, not core design: a real
+sandbox GitHub/Jira run, the microVM/egress/secrets hardening, swapping the journaled
+runner for Temporal and SQLite for a graph DB (both behind ports), and evaluation
+against SWE-bench Pro. See `docs/ROADMAP.md` for status, `docs/DECISIONS.md` for the
+rationale, and `docs/RESEARCH.md` for the cited basis.
 
 ## Running the tests
 

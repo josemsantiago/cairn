@@ -26,7 +26,14 @@ Built and tested (122 tests). Each module sits behind a typed interface.
 - **CVE trigger** — advisory → quarantine → route → gate → draft PR → ledger + explanation,
   idempotent and injection-aware.
 
-## Phase 1 — live-wire and harden
+## Phase 1 — live-wire and harden  (software done; infra remains)
+
+Done: the trigger/event bus, cron scheduling, the SRE cron trigger, budget +
+kill-switch guardrails, and gated live-smoke tests for the provider adapters.
+Remaining (infra, not code): a real sandbox GitHub/Jira account run, the
+gVisor/microVM upgrade, the egress proxy, and the secrets broker.
+
+Original scope:
 
 - Real GitHub/Jira adapters exercised against a sandbox account; contract tests behind a flag.
 - The **SRE cron trigger** (scheduled SLO verification → Jira incident + optional draft
@@ -38,7 +45,15 @@ Built and tested (122 tests). Each module sits behind a typed interface.
   a secrets broker so the agent host holds no long-lived credentials.
 - Provider live smoke tests (one real call per provider, gated, not in the default suite).
 
-## Phase 2 — grounding and environment awareness
+## Phase 2 — grounding and environment awareness  (done)
+
+Done: the code knowledge graph (blast-radius grounding the router's difficulty),
+the classify -> decompose -> schedule planner with a content-addressed plan cache,
+and read-only environment discovery (repos, agent bench, tools, AWS behind a port).
+Remaining refinement: deeper planner/code-graph coupling (map a subtask's files to
+symbols for a per-subtask band) and live AWS discovery against a real account.
+
+Original scope:
 
 - **Code knowledge graph** (tree-sitter / code-property-graph): symbols, calls, imports,
   blast-radius. Feeds the router's difficulty signal and the planner's decomposition.
@@ -47,7 +62,15 @@ Built and tested (122 tests). Each module sits behind a typed interface.
 - Planner/decomposition phase (classify → decompose → schedule) writing plans into the graph,
   with a content-addressed **plan cache** for replay.
 
-## Phase 3 — memory, scale, and evidence
+## Phase 3 — memory, scale, and evidence  (memory + observability done)
+
+Done: persistent memory (episodes -> per-agent reliability -> routing, with a
+staleness guard) and typed OTel-GenAI decision spans joined to the ledger.
+Remaining: swapping the journaled runner for Temporal and SQLite for a graph DB
+(both already behind ports), evaluation against SWE-bench Pro + a κ gold set, and
+the faithfulness-ground-truth research below.
+
+Original scope:
 
 - **Persistent memory**: learn from PR outcomes and past plans to bias routing; temporal
   memory graph with retrieval + forgetting and stale-memory guards.

@@ -60,11 +60,13 @@ class Router:
         capabilities: dict[str, CapabilityManifest] | None = None,
         ledger: Ledger | None = None,
         provenance: ProvenanceGraph | None = None,
+        tracer=None,
     ) -> None:
         self.policy = policy
         self.capabilities = capabilities or {}
         self.ledger = ledger
         self.provenance = provenance
+        self.tracer = tracer
         self._seq = 0
 
     def route(self, req: RouteRequest) -> DecisionRecord:
@@ -143,6 +145,8 @@ class Router:
                 self.provenance.add_edge(ev, did, ProvEdgeKind.SUPPORTS)
         if self.ledger is not None:
             self.ledger.append(rec)
+        if self.tracer is not None:
+            self.tracer.decision_span(rec)
         return rec
 
     # --- scoring -----------------------------------------------------------

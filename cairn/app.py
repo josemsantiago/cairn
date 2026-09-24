@@ -13,6 +13,8 @@ from typing import Any
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from .ledger import Ledger, ProvenanceGraph
+from .memory import Memory
+from .observe import Tracer
 from .router import Router, default_policy
 from .security import AutonomyPolicy, load_bench
 from .types import CapabilityManifest
@@ -27,6 +29,8 @@ class Stack:
     router: Router
     autonomy: AutonomyPolicy
     capabilities: dict[str, CapabilityManifest]
+    tracer: Tracer
+    memory: Memory
     verify_key: Any = None  # Ed25519 public key; pass to ledger.verify_chain()
 
 
@@ -42,8 +46,11 @@ def default_stack(
     signing_key = Ed25519PrivateKey.generate() if sign else None
     ledger = Ledger(db_path, signing_key=signing_key)
     prov = ProvenanceGraph(db_path)
-    caps = load_bench(agents_dir, overrides=str(_CAPS_YAML))
-    router = Router(default_policy(), caps, ledger=ledger, provenance=prov)
+    tracer = Tracer()
+    memory = Memory()
+    # Past outcomes bias routing: reliability flows from memory into the bench.
+    caps = memory.apply_reliability(load_bench(agents_dir, overrides=str(_CAPS_YAML)))
+    router = Router(default_policy(), caps, ledger=ledger, provenance=prov, tracer=tracer)
     return Stack(ledger=ledger, provenance=prov, router=router,
-                 autonomy=AutonomyPolicy(), capabilities=caps,
-                 verify_key=signing_key.public_key() if signing_key else None)
+                 autonomy=AutonomyPolicy(), capabilities=caps, tracer=tracer,
+                 memory=memory, verify_key=signing_key.public_key() if signing_key else None)
