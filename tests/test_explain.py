@@ -1,0 +1,52 @@
+from cairn.explain import audit_record, audit_routing, decisive_factors, explain
+from cairn.router import RouteRequest, Router, default_policy
+from cairn.types import AutonomyTier, CapabilityManifest
+
+
+def _caps():
+    return {
+        "principal-architect": CapabilityManifest(
+            name="principal-architect", served=["design/adr"], cost_class="frontier",
+            autonomy=AutonomyTier.REVIEW, permission_scope=["read"],
+        ),
+    }
+
+
+def test_explanation_names_the_decisive_factor():
+    r = Router(default_policy(), _caps())
+    rec = r.route(RouteRequest(run_id="r", domain="design", action="adr", band="large"))
+    text = explain(rec)
+    dec = decisive_factors(rec)
+    # every factor the ablation calls decisive must appear in the prose
+    for d in dec:
+        assert d in text
+
+
+def test_record_is_self_consistent():
+    r = Router(default_policy(), _caps())
+    rec = r.route(RouteRequest(run_id="r", domain="design", action="adr", band="large"))
+    assert audit_record(rec).self_consistent
+
+
+def test_audit_routing_confirms_dependence_on_inputs():
+    r = Router(default_policy(), _caps())
+    req = RouteRequest(run_id="r", domain="design", action="adr", band="large",
+                       untrusted=True)
+    report = audit_routing(r, req)
+    assert report.ok, report.findings
+
+
+def test_disqualified_candidate_does_not_fake_decisive_factors():
+    caps = {
+        "code-reviewer": CapabilityManifest(
+            name="code-reviewer", served=["review/falsify"], cost_class="mid",
+            permission_scope=["read"]),
+        "adversarial-critic": CapabilityManifest(
+            name="adversarial-critic", served=["review/falsify"], cost_class="mid",
+            permission_scope=["read", "deep_read"]),
+    }
+    r = Router(default_policy(), caps)
+    rec = r.route(RouteRequest(run_id="r", domain="review", action="falsify",
+                               required_verbs=("deep_read",)))
+    report = audit_record(rec, explain(rec))
+    assert report.ok, report.findings

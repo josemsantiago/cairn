@@ -1,0 +1,64 @@
+# Roadmap
+
+What exists, and what it grows into. The MVP is the load-bearing spine plus one
+real trigger; everything else hangs off interfaces already in place.
+
+## Phase 0 — the spine (done)
+
+Built and tested (122 tests). Each module sits behind a typed interface.
+
+- **Graph + scheduler** — typed graph, Kahn waves, Tarjan cycle detection. Deterministic.
+- **Decision ledger + provenance** — append-only, hash-chained, HMAC-committed sensitive
+  payloads with crypto-shredding, Ed25519 signing, queryable by run/subtask/node/trace.
+- **Router** — rules-first, versioned policy; integer sub-scores; records candidates, margin,
+  rule version. Pure function of its inputs.
+- **Explanation + faithfulness** — deterministic templated explanations; ablation-based
+  decisive factors; intervention auditor that reconstructs the winner.
+- **Providers** — one port over Anthropic / OpenAI / Bedrock / a deterministic stub; integer
+  cost accounting; keys from env or args.
+- **Security** — quarantine (injection flagging + spotlighting), fail-closed autonomy tiers,
+  capability manifests loaded from `~/.claude/agents` + an authored overrides file.
+- **Verify gate** — dense, fail-closed, heterogeneous verifiers read by verdict token; Cohen's κ.
+- **Style gate** — deterministic prose + test-smell linting; the codebase passes its own gate.
+- **Durable runner** — journaled replay + idempotency keys, behind a port.
+- **Integrations** — GitHub + Jira ports with in-memory stubs (draft-only for security); thin
+  real adapters with a transport seam.
+- **CVE trigger** — advisory → quarantine → route → gate → draft PR → ledger + explanation,
+  idempotent and injection-aware.
+
+## Phase 1 — live-wire and harden
+
+- Real GitHub/Jira adapters exercised against a sandbox account; contract tests behind a flag.
+- The **SRE cron trigger** (scheduled SLO verification → Jira incident + optional draft
+  remediation) — the second trigger, reusing the CVE machinery.
+- A **trigger/event bus**: cron + webhook ingestion (GitHub, Jira automation, advisory feeds).
+- Autonomy guardrails that bite: per-run dollar/step ceilings, a kill-switch that revokes the
+  scoped token, canary + auto-rollback for anything world-changing.
+- Sandboxing upgrade: container → gVisor/microVM for acting workers; default-deny egress proxy;
+  a secrets broker so the agent host holds no long-lived credentials.
+- Provider live smoke tests (one real call per provider, gated, not in the default suite).
+
+## Phase 2 — grounding and environment awareness
+
+- **Code knowledge graph** (tree-sitter / code-property-graph): symbols, calls, imports,
+  blast-radius. Feeds the router's difficulty signal and the planner's decomposition.
+- **Environment discovery** ("the designer"): read-only inventory of repos, the agent bench,
+  MCP tools, CI, and an AWS account (IAM read-only) → the capability catalog the router uses.
+- Planner/decomposition phase (classify → decompose → schedule) writing plans into the graph,
+  with a content-addressed **plan cache** for replay.
+
+## Phase 3 — memory, scale, and evidence
+
+- **Persistent memory**: learn from PR outcomes and past plans to bias routing; temporal
+  memory graph with retrieval + forgetting and stale-memory guards.
+- Swap the journaled runner for **Temporal** and the SQLite graph for an embedded graph DB,
+  behind the same ports.
+- **Eval harness** against SWE-bench Pro (contamination-resistant) and a private held-out set;
+  router baselines ("always mid", "best single"); gate κ against a human gold set.
+- The open research question the hostile review named: **faithfulness ground-truth pairs for
+  routing/gate decisions** — no benchmark exists; building one is publishable.
+
+## Deferred deliberately
+
+Multi-repo run groups, a web UI for the ledger, and a full A2A endpoint layer wait until the
+single-repo, single-trigger path is proven in real use.

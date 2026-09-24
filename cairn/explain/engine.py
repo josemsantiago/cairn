@@ -1,0 +1,119 @@
+"""Explanations rendered from the decision record — deterministically.
+
+Scope, stated plainly: these explanations are faithful to the *policy layer* —
+the deterministic function that scored the candidates and picked a winner. They
+are not a claim about a language model's internal reasoning. There is no LLM
+narration step here; a template turns the recorded numbers into prose, so the
+explanation always cites the exact scores that drove the decision.
+
+"Decisive factors" are computed by ablation: a sub-score is decisive if zeroing
+it, for every candidate, would change the winner. That is a counterfactual the
+reader can check, and the faithfulness auditor checks it independently.
+"""
+
+from __future__ import annotations
+
+from ..ledger.provenance import ProvenanceGraph
+from ..router.router import LOW_MARGIN
+from ..types import Candidate, DecisionRecord
+
+_DIMS = ("skill_match", "cost_penalty", "autonomy_fit", "reliability")
+_DISQUALIFIED_PREFIX = "missing permission"
+
+
+def _score_for(c: Candidate, drop: str | None = None) -> int:
+    """The candidate's effective score, honoring the router's disqualification.
+
+    A permission-disqualified candidate is pinned to 0 by the router regardless
+    of its sub-scores; the ablation must respect that, or it reconstructs a
+    disqualified option as the winner and reports factors that never decided
+    anything.
+    """
+    if c.rejected_reason and c.rejected_reason.startswith(_DISQUALIFIED_PREFIX):
+        return 0
+    return _net(c.sub_scores, drop)
+
+
+def _net(sub: dict[str, int], drop: str | None = None) -> int:
+    # net = skill_match - cost_penalty + autonomy_fit + reliability
+    # (cost_penalty stored positive; autonomy_fit stored as a non-positive term)
+    contrib = {
+        "skill_match": sub.get("skill_match", 0),
+        "cost_penalty": -sub.get("cost_penalty", 0),
+        "autonomy_fit": sub.get("autonomy_fit", 0),
+        "reliability": sub.get("reliability", 0),
+    }
+    if drop is not None:
+        contrib[drop] = 0
+    return max(0, min(1000, sum(contrib.values())))
+
+
+def _winner(cands: list[Candidate], drop: str | None = None) -> str:
+    ranked = sorted(cands, key=lambda c: (-_score_for(c, drop), c.option))
+    return ranked[0].option
+
+
+def decisive_factors(record: DecisionRecord) -> list[str]:
+    """Sub-scores whose removal would flip the winner. Sorted, deterministic."""
+    cands = record.candidates
+    if len(cands) < 2 or record.chosen is None:
+        return []
+    base = record.chosen.option
+    out = [d for d in _DIMS if _winner(cands, drop=d) != base]
+    return out
+
+
+def explain(record: DecisionRecord, provenance: ProvenanceGraph | None = None) -> str:
+    if record.chosen is None:
+        return f"{record.verdict_token}: no alternatives were scored."
+    chosen = next((c for c in record.candidates if c.option == record.chosen.option), None)
+    lines: list[str] = []
+    model = record.model.id if record.model else "?"
+    effort = record.model.effort if record.model and record.model.effort else "default"
+    lines.append(f"{record.verdict_token} — {record.chosen.option} ({model}, effort {effort}).")
+    if record.policy:
+        lines.append(f"Rule {record.policy.rule_id}@{record.policy.rule_version}, "
+                     f"{len(record.candidates)} candidate(s) weighed.")
+    if chosen:
+        parts = ", ".join(f"{k} {v}" for k, v in sorted(chosen.sub_scores.items()))
+        lines.append(f"Score {chosen.score}/1000 ({parts}).")
+    dec = decisive_factors(record)
+    if dec:
+        lines.append("Decisive: " + ", ".join(dec)
+                     + " — zeroing any one would change the winner.")
+    else:
+        lines.append("No single factor is decisive; the choice is robust to "
+                     "dropping any one sub-score.")
+    margin = record.chosen.decision_margin
+    flag = "  [low margin — flagged for review]" if margin < LOW_MARGIN else ""
+    lines.append(f"Margin {margin} over the runner-up.{flag}")
+    losers = [c for c in record.candidates if c.option != record.chosen.option]
+    if losers:
+        c = losers[0]
+        lines.append(f"Runner-up {c.option}: {c.rejected_reason or 'lower score'}.")
+    if record.outcome.external_ids.get("review_required") == "true":
+        lines.append("A human approves before any world-changing action "
+                     "(untrusted content or an autonomous actor).")
+    if provenance is not None:
+        support = provenance.supporting(record.decision_id)
+        if support:
+            lines.append("Rests on: " + ", ".join(f"{n.kind.value}:{n.label or n.node_id}"
+                                                   for n in support) + ".")
+    return "\n".join(lines)
+
+
+def explain_struct(record: DecisionRecord) -> dict:
+    """Machine-readable explanation: the same facts the prose renders."""
+    return {
+        "verdict": record.verdict_token,
+        "chosen": record.chosen.option if record.chosen else None,
+        "margin": record.chosen.decision_margin if record.chosen else None,
+        "decisive": decisive_factors(record),
+        "rule": (record.policy.rule_id if record.policy else None),
+        "rule_version": (record.policy.rule_version if record.policy else None),
+        "candidates": [
+            {"option": c.option, "score": c.score, "sub_scores": c.sub_scores,
+             "rejected_reason": c.rejected_reason}
+            for c in record.candidates
+        ],
+    }

@@ -1,0 +1,83 @@
+# Router-facing capability metadata for the specialist bench.
+#
+# The `.md` files under ~/.claude/agents say what each agent *is* and which
+# tools it may touch. They do not say what the router needs: which (domain,
+# action) it serves, its cost class, its autonomy tier, or its track record.
+# Those are authored here and versioned with the code, so a routing-relevant
+# change is a reviewable diff. Agents with no `.md` on disk (sre-verifier) are
+# declared here openly rather than invented at runtime.
+
+security-reviewer:
+  served: [security/verify]
+  cost_class: frontier
+  autonomy: read_only
+  permission_scope: [read, scan]
+  reliability: {runs: 0, passes: 0}
+
+implementer:
+  served: [code/write]
+  cost_class: mid
+  autonomy: review
+  permission_scope: [read, edit, run_tests, create_branch, open_pr_draft, comment]
+  reliability: {runs: 0, passes: 0}
+
+test-engineer:
+  served: [tests/write]
+  cost_class: mid
+  autonomy: review
+  permission_scope: [read, edit, run_tests]
+
+dependency-manager:
+  served: [deps/verify]
+  cost_class: cheap
+  autonomy: read_only
+  permission_scope: [read, scan]
+
+code-reviewer:
+  served: [review/falsify]
+  cost_class: mid
+  autonomy: read_only
+  permission_scope: [read]
+
+adversarial-critic:
+  served: [review/falsify]
+  cost_class: mid
+  autonomy: read_only
+  permission_scope: [read]
+
+principal-architect:
+  served: [design/adr]
+  cost_class: frontier
+  autonomy: review
+  permission_scope: [read]
+
+requirements-analyst:
+  served: [spec/clarify]
+  cost_class: mid
+  autonomy: read_only
+  permission_scope: [read]
+
+qa-engineer:
+  served: [integration/verify]
+  cost_class: mid
+  autonomy: read_only
+  permission_scope: [read, run_tests]
+
+docs-engineer:
+  served: [docs/write]
+  cost_class: cheap
+  autonomy: review
+  permission_scope: [read, edit]
+
+journal-stylist:
+  served: [prose/style]
+  cost_class: cheap
+  autonomy: review
+  permission_scope: [read]
+
+# Declared, not discovered: no ~/.claude/agents/sre-verifier.md exists yet.
+sre-verifier:
+  served: [sre/verify]
+  cost_class: mid
+  autonomy: read_only
+  permission_scope: [read, probe]
