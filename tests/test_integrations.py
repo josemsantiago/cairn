@@ -203,3 +203,9 @@ def test_jira_cloud_satisfies_protocol():
         base_url="https://acme.atlassian.net", email="a@acme.com", api_token="fake",
     )
     assert isinstance(client, JiraClient)
+
+
+def test_repo_path_percent_encodes_each_segment():
+    # owner/repo stays readable; any stray character is encoded, not interpolated raw
+    assert GitHubApp._repo_path("acme/api") == "acme/api"
+    assert GitHubApp._repo_path("a b/c#d") == "a%20b/c%23d"
