@@ -64,13 +64,16 @@ s = p.addSlide(); s.background = { color: NAVY };
 [[1.7, 5.15], [1.35, 4.55], [1.0, 4.05], [0.65, 3.65]].forEach(([w, yy], i) =>
   s.addShape(p.ShapeType.roundRect, { x: 10.75 - w / 2, y: yy, w, h: 0.52, rectRadius: 0.22,
     fill: { color: i === 1 ? TEAL : NAVYCARD }, line: { color: i === 1 ? TEAL : "28455F", width: 1 } }));
-tb(s, "CAIRN", { x: 0.9, y: 2.3, w: 9, h: 1.1, fontSize: 68, bold: true, color: LIGHT, charSpacing: 1 });
+tb(s, "CAIRN", { x: 0.9, y: 1.95, w: 9, h: 1.1, fontSize: 68, bold: true, color: LIGHT, charSpacing: 1 });
+const ac = (t, init) => init ? { text: t, options: { color: TEAL, bold: true } } : { text: t, options: { color: LIGHT } };
+tb(s, [ac("("), ac("C", 1), ac("oordinated "), ac("A", 1), ac("gents with "), ac("I", 1), ac("nspectable, "),
+  ac("R", 1), ac("eplayable "), ac("N", 1), ac("odes)")], { x: 0.95, y: 3.05, w: 8.6, h: 0.45, fontSize: 18 });
 tb(s, "An orchestrator for software-engineering agents that you can reproduce, audit, and explain",
-  { x: 0.95, y: 3.55, w: 8.6, h: 0.9, fontSize: 20, color: CYAN });
+  { x: 0.95, y: 3.7, w: 8.6, h: 0.9, fontSize: 20, color: CYAN });
 tb(s, "The model writes the code. A program makes every other decision, records it, and can explain it afterward.",
-  { x: 0.95, y: 4.5, w: 8.3, h: 0.9, fontSize: 14, color: MUTE });
+  { x: 0.95, y: 4.65, w: 8.3, h: 0.9, fontSize: 14, color: MUTE });
 tb(s, "Technical overview", { x: 0.95, y: 6.4, w: 6, h: 0.4, fontSize: 13, bold: true, color: LIGHT });
-s.addNotes("Cairn takes an engineering request, or an event such as a new vulnerability, and turns it into reviewed and fully tracked work. The talk follows one thread: what goes wrong when AI agents run real engineering work, why it keeps going wrong, how Cairn is built to fix it, what it looks like running on its own, and how much you can trust it.");
+s.addNotes("The name stands for Coordinated Agents with Inspectable, Replayable Nodes, and a cairn is also the stack of stones that marks a trail, which is what the decision ledger is for a run. Cairn takes an engineering request, or an event such as a new vulnerability, and turns it into reviewed and fully tracked work. The talk follows one thread: what goes wrong when AI agents run real engineering work, why it keeps going wrong, how Cairn is built to fix it, what it looks like running on its own, and how much you can trust it.");
 
 // ===================== 2. AGENDA =====================
 s = p.addSlide(); s.background = { color: LIGHT };
