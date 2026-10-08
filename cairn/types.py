@@ -44,6 +44,7 @@ class DecisionType(str, Enum):
     MERGE = "merge"
     TRIGGER = "trigger"
     REMEDIATE = "remediate"
+    DELIVER = "deliver"
 
 
 class GateOutcome(str, Enum):

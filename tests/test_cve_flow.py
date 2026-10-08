@@ -52,10 +52,28 @@ def test_injection_flagged_advisory_escalates_instead_of_acting():
     assert not any(c[0] == "open_pull_request" for c in gh.calls)
 
 
-def test_review_tier_escalates_instead_of_branching():
+def test_review_tier_opens_a_draft_once_the_gate_passes():
     handler, gh, jira, stack = _handler(tier=AutonomyTier.REVIEW)
     res = handler.handle(_adv())
+    assert res.action == "draft_pr_opened", res.explanation
+    assert any(c[0] == "create_branch" for c in gh.calls)
+
+
+def test_read_only_tier_escalates_instead_of_branching():
+    handler, gh, jira, stack = _handler(tier=AutonomyTier.READ_ONLY)
+    res = handler.handle(_adv())
     assert res.action == "escalated" and res.review_required
+    assert not any(c[0] == "create_branch" for c in gh.calls)
+
+
+def test_a_failed_gate_never_reaches_the_branch_step():
+    handler, gh, jira, stack = _handler(tier=AutonomyTier.REVIEW)
+    handler.make_patch = lambda adv: {
+        "package": adv.package, "new_version": adv.fixed_version,
+        "fixed_version": adv.fixed_version, "diff_summary": "bump",
+        "tests_pass": False, "scan_clean": True}
+    res = handler.handle(_adv())
+    assert res.action == "escalated", res.action
     assert not any(c[0] == "create_branch" for c in gh.calls)
 
 

@@ -77,6 +77,8 @@ def _print(report: dict, as_json: bool) -> None:
             print(f"  {row['id']}  {row['agent']} ({row['model']})  {verdict}")
     if "cost_usd" in report:
         print(f"cost ${report['cost_usd']:.2f}   ledger {report['ledger']}")
+    if report.get("pr") or report.get("pr_reason"):
+        print(f"draft PR {report.get('pr') or 'not opened: ' + report['pr_reason']}")
 
 
 def _plan(args: argparse.Namespace) -> int:
@@ -97,7 +99,7 @@ def _run(args: argparse.Namespace) -> int:
               file=sys.stderr)
     executor = StubExecutor() if args.executor == "stub" else ClaudeCodeExecutor(args.claude_bin)
     opts = RunOptions(test_cmd=args.test_cmd, budget_usd=args.budget_usd, jobs=args.jobs,
-                      band=args.band, timeout=args.job_timeout)
+                      band=args.band, timeout=args.job_timeout, draft_pr=args.draft_pr)
     report = run_task(args.task, executor, args.repo, opts, resume=args.resume)
     _print(report, args.json)
     return 0 if report["status"] == "passed" else 2
@@ -130,11 +132,11 @@ Cairn decides what runs. Your part is to start it, show the user the plan, and r
 
 1. Find the repository's test command first. Without `--test-cmd`, every result needs a person.
 2. Show the plan: `cairn plan "<task>" --json`. List each wave with its subtasks, agents, and models, then ask the user whether to go ahead.
-3. Run it: `cairn run "<task>" --test-cmd "<test command>" --json`. Run it in the background when the task is large.
-4. Report each subtask's verdict, cost, and decision ids, then the run status. If the run stopped, say why and show `cairn show <run-id>`.
+3. Run it: `cairn run "<task>" --test-cmd "<test command>" --draft-pr --json`. It needs a clean working tree. Run it in the background when the task is large.
+4. Report each subtask's verdict, cost, and decision ids, the run status, and the draft PR link. If the run stopped, say why and show `cairn show <run-id>`.
 5. Answer why-questions with `cairn explain <decision-id>`. Continue a stopped run with `cairn run --resume <run-id>`.
 
-Do not edit files while a run is going. Do not commit, push, or merge Cairn's changes unless the user asks, and review the diff with them first.
+Do not edit files while a run is going. Never merge the draft or mark it ready for review unless the user asks.
 """
 
 
@@ -185,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
     rn.add_argument("--executor", choices=["claude", "stub"], default="claude")
     rn.add_argument("--claude-bin", default="claude")
     rn.add_argument("--job-timeout", type=int, default=1800)
+    rn.add_argument("--draft-pr", action="store_true",
+                    help="when every wave passes, commit to a new branch and open a draft PR")
     rn.add_argument("--json", action="store_true")
     rn.set_defaults(fn=_run)
 

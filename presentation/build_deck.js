@@ -274,13 +274,13 @@ tb(s, "Subtasks that only read run side by side; subtasks that edit take turns i
 // deliver row
 node(s, CX0, 5.42, 2.9, 0.8, GREEN, "Tests and a\nreviewer check it", { fs: 13 });
 hA(s, CX0 + 2.9, 5.7, 5.82);
-node(s, 5.7, 5.42, 2.9, 0.8, AMBER, "A person reviews\nand commits", { fs: 13 });
+node(s, 5.7, 5.42, 2.9, 0.8, BLUE, "Open a draft\npull request", { fs: 13 });
 rect(s, 9.0, 5.42, 3.7, 0.8, LIGHT, { border: LINE });
-tb(s, "If a check fails, the run stops before the next wave and asks a person. It never commits by itself.",
+tb(s, "If a check fails, the run stops before the next wave and asks a person. It never merges by itself.",
   { x: 9.2, y: 5.42, w: 3.35, h: 0.8, fontSize: 12, color: INK, valign: "middle" });
 tb(s, "A finished plan is cached. The same task on the same code replays that plan instead of planning again.",
   { x: CX0, y: 6.45, w: CW, h: 0.4, fontSize: 12, italic: true, color: SL });
-s.addNotes("This answers the most common question: what happens when I give it a task. Walk the plan row once. Then stop on the execution box, because the waves are where the speed comes from: independent subtasks that only read run side by side. Finish on the deliver row and stress that the end state is a change for a person to review. Next, how it decides how big each subtask is.");
+s.addNotes("This answers the most common question: what happens when I give it a task. Walk the plan row once. Then stop on the execution box, because the waves are where the speed comes from: independent subtasks that only read run side by side. Finish on the deliver row and stress that the end state is a draft pull request for a person to review. Next, how it decides how big each subtask is.");
 
 // ===================== 11. CODE GRAPH =====================
 s = p.addSlide(); header(s, 3, "A code graph measures how far a change reaches");
@@ -368,7 +368,7 @@ const QX = 0.6, QW = 5.6, QH = 0.85, QD = 3.4;
 const qs = [
   ["Does the action change anything outside the system?", 1.8, "No", GREEN, "Allowed", "Reading and analysis run freely."],
   ["Is it a merge, deploy, delete, or install?", 3.05, "Yes", AMBER, "A person approves", "Never automatic. Refused outright on untrusted input."],
-  ["Is it reversible, with the environment in autonomous mode?", 4.3, "Yes", GREEN, "Allowed", "For example, a branch or a draft pull request."],
+  ["Is it reversible, and did the work pass the checks?", 4.3, "Yes", GREEN, "Allowed", "For example, a branch, its push, or a draft pull request."],
 ];
 const downLabels = ["Yes", "No", "No"];
 qs.forEach((q, i) => {
@@ -579,7 +579,7 @@ s.addNotes("Bring this up before anyone forces you to. Stating the limits plainl
 
 // ===================== 23. STATUS =====================
 s = p.addSlide(); header(s, 5, "Where the project stands today");
-[["176", "automated tests passing", TEAL], ["18", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["180", "automated tests passing", TEAL], ["18", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 0.6 + i * 4.1;
   rect(s, x, 1.85, 3.85, 1.75, PANEL);
   tb(s, st[0], { x: x + 0.3, y: 1.98, w: 3.3, h: 0.95, fontSize: 50, bold: true, color: st[2] });

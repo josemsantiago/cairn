@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import serialization
 from cairn.cli import main
 from cairn.ledger import Ledger
 from cairn.run import (
-    REVIEW_SCHEMA, WRITER_SCHEMA, ClaudeCodeExecutor, Job, RunOptions, StubExecutor,
+    REVIEW_SCHEMA, WRITER_SCHEMA, ClaudeCodeExecutor, Job, JobResult, RunOptions, StubExecutor,
     parse_result, plan_task, run_task, tools_for,
 )
 
@@ -136,3 +136,50 @@ def test_install_skill_does_not_overwrite(tmp_path, capsys):
 def test_plan_json_is_machine_readable(tmp_path, capsys):
     main(["plan", TASK, "--repo", str(tmp_path), "--json"])
     assert json.loads(capsys.readouterr().out)["waves"] == [["s0"], ["s1", "s2"]]
+
+
+def _git_repo(tmp_path):
+    import subprocess
+    origin, repo = tmp_path / "origin.git", tmp_path / "work"
+    run = lambda *a, cwd=repo: subprocess.run(a, cwd=cwd, check=True, capture_output=True)
+    run("git", "init", "-q", "--bare", str(origin), cwd=tmp_path)
+    run("git", "init", "-q", str(repo), cwd=tmp_path)
+    for k, v in (("user.email", "dev@example.com"), ("user.name", "Dev")):
+        run("git", "config", k, v)
+    (repo / "app.py").write_text("x = 1\n")
+    run("git", "add", "-A")
+    run("git", "commit", "-qm", "init")
+    run("git", "remote", "add", "origin", str(origin))
+    return repo, origin
+
+
+def _writing_stub(repo):
+    def respond(job):
+        if job.schema is REVIEW_SCHEMA:
+            return JobResult(True, output={"verdict": "pass", "reason": "ok"})
+        (repo / f"{job.subtask_id}.txt").write_text("change\n")
+        return JobResult(True, output={"status": "done", "summary": "wrote", "files_changed": []})
+    return StubExecutor(respond)
+
+
+def test_a_passed_run_lands_as_a_draft_pr(tmp_path, monkeypatch):
+    import subprocess
+    repo, origin = _git_repo(tmp_path)
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!{sys.executable}\nimport sys\nassert '--draft' in sys.argv\n"
+                  "print('https://github.com/acme/api/pull/7')\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}:{__import__('os').environ['PATH']}")
+    report = run_task(TASK, _writing_stub(repo), str(repo), RunOptions(test_cmd=PASS_CMD, draft_pr=True))
+    heads = subprocess.run(["git", "ls-remote", "--heads", str(origin)], capture_output=True, text=True).stdout
+    assert report["pr"] == "https://github.com/acme/api/pull/7", report["pr_reason"]
+    assert f"refs/heads/cairn/{report['run_id']}" in heads
+    assert Ledger(str(repo / ".cairn" / "cairn.db")).get(f"{report['run_id']}:deliver").verdict_token == "DELIVER:draft_pr"
+
+
+def test_draft_pr_refuses_a_dirty_tree(tmp_path):
+    repo, _ = _git_repo(tmp_path)
+    (repo / "app.py").write_text("x = 2\n")
+    with pytest.raises(Exception, match="clean working tree"):
+        run_task(TASK, StubExecutor(), str(repo), RunOptions(test_cmd=PASS_CMD, draft_pr=True))

@@ -236,24 +236,6 @@ class CVEHandler:
                              explanation=("Escalated: advisory text was flagged for injection "
                                           f"signals ({kinds}) and not acted on autonomously."))
 
-        # Authorize the world-changing step. Untrusted input drives it.
-        branch_authz = self.autonomy.authorize(
-            "cve_remediation", "create_branch", self.tier, TrustLevel.UNTRUSTED)
-        merge_authz = self.autonomy.authorize(
-            "cve_remediation", "merge", self.tier, TrustLevel.UNTRUSTED)
-
-        if branch_authz.outcome is not AuthzOutcome.ALLOW:
-            rec = self._remediation_record(
-                run_id, trace_id, adv, q, verdict="REMEDIATE:escalated_for_approval",
-                checks=list(branch_authz.checks), external_ids={}, tier=RetentionTier.T2)
-            self.ledger.append(rec)
-            decisions.append(rec.decision_id)
-            self._notify(adv, f"CVE {adv.advisory_id}: remediation needs human approval "
-                              f"({branch_authz.reason}).", f"{idem}:notify:approval")
-            return CVEResult(adv.advisory_id, "escalated", reachable=True,
-                             review_required=True, decision_ids=decisions,
-                             explanation=f"Blocked at branch creation: {branch_authz.reason}")
-
         # Route and produce the patch, then admit it through the gate.
         route_patch = self.router.route(RouteRequest(
             run_id=run_id, domain="code", action="write", band="small",
@@ -272,6 +254,25 @@ class CVEHandler:
             return CVEResult(adv.advisory_id, "escalated", reachable=True,
                              review_required=True, decision_ids=decisions,
                              explanation=explain(gate_rec))
+
+        # Authorize the world-changing step now that the patch passed the gate.
+        branch_authz = self.autonomy.authorize(
+            "cve_remediation", "create_branch", self.tier, TrustLevel.UNTRUSTED,
+            gate_passed=True)
+        merge_authz = self.autonomy.authorize(
+            "cve_remediation", "merge", self.tier, TrustLevel.UNTRUSTED)
+
+        if branch_authz.outcome is not AuthzOutcome.ALLOW:
+            rec = self._remediation_record(
+                run_id, trace_id, adv, q, verdict="REMEDIATE:escalated_for_approval",
+                checks=list(branch_authz.checks), external_ids={}, tier=RetentionTier.T2)
+            self.ledger.append(rec)
+            decisions.append(rec.decision_id)
+            self._notify(adv, f"CVE {adv.advisory_id}: remediation needs human approval "
+                              f"({branch_authz.reason}).", f"{idem}:notify:approval")
+            return CVEResult(adv.advisory_id, "escalated", reachable=True,
+                             review_required=True, decision_ids=decisions,
+                             explanation=f"Blocked at branch creation: {branch_authz.reason}")
 
         branch_name = f"cairn/cve/{adv.advisory_id}".replace(" ", "-")
         self.runner.step(idem + ":branch",

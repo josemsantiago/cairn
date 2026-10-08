@@ -5,7 +5,8 @@ that only read run side by side; subtasks that edit take turns, because they
 share one checkout. Only the session launch happens on worker threads; every
 ledger, journal, and memory write stays on the calling thread. A wave that does
 not fully pass the gate stops the run, so later work never builds on unchecked
-work. Nothing here commits, pushes, or merges.
+work. With --draft-pr, a fully passed run is committed to a new branch and opened
+as a draft pull request; merging is always left to a person.
 """
 
 from __future__ import annotations
@@ -30,7 +31,11 @@ from ..govern import Budget, BudgetExceeded, BudgetGuard
 from ..memory.store import Episode
 from ..planner import Plan, PlanCache, Planner
 from ..router import RouteRequest, policy_domain
-from ..types import GateOutcome
+from ..security import AutonomyPolicy
+from ..types import (
+    AutonomyTier, DecisionRecord, DecisionType, GateOutcome, PolicyCheck, PolicyRef,
+    RetentionTier, TrustLevel,
+)
 from ..verify.gate import FunctionVerifier, VerificationGate, VerifierResult
 from .claude_code import REVIEW_SCHEMA, WRITER_SCHEMA, Executor, Job, agent_role
 
@@ -157,6 +162,7 @@ class RunOptions:
     jobs: int = 2
     band: Optional[str] = None
     timeout: int = 1800
+    draft_pr: bool = False
 
 
 def run_task(task: Optional[str], executor: Executor, repo: str = ".",
@@ -170,8 +176,10 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
         if resume:
             raise CairnError(f"no recorded run {resume}")
         o = opts or RunOptions()
+        if o.draft_pr and _git(repo, "status", "--porcelain").strip():
+            raise CairnError("--draft-pr needs a clean working tree; commit or stash first")
         return {"task": task, "test_cmd": o.test_cmd, "budget_usd": str(o.budget_usd),
-                "jobs": o.jobs, "band": o.band, "timeout": o.timeout}
+                "jobs": o.jobs, "band": o.band, "timeout": o.timeout, "draft_pr": o.draft_pr}
 
     meta = journal.step(idempotency_key("run", run_id, "meta"), _meta)
     task = meta["task"]
@@ -277,12 +285,18 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
     except BudgetExceeded as exc:
         status, reason = "stopped", str(exc)
 
+    pr: dict = {}
+    if status == "passed" and o.draft_pr:
+        pr = journal.step(idempotency_key("run", run_id, "pr"), _deliver, stack, repo, run_id,
+                          task, [rows[s.id] for s in plan.subtasks])
+
     for sid in subs:
         rows.setdefault(sid, {**_row(sid, subs[sid], routes[sid], None), "verdict": "not started"})
     return {"run_id": run_id, "status": status, "reason": reason, "waves": plan.waves,
             "subtasks": [rows[s.id] for s in plan.subtasks],
             "cost_usd": round(guard.spent()["millicents"] / _MILLICENTS_PER_USD, 4),
-            "ledger": home.db}
+            "ledger": home.db, "pr": pr.get("url"), "branch": pr.get("branch"),
+            "pr_reason": pr.get("reason", "")}
 
 
 def _row(sid: str, st, route: dict, result: Optional[dict]) -> dict:
@@ -304,3 +318,44 @@ def _run_tests(repo: str, o: RunOptions) -> VerifierResult:
     tail = (proc.stdout + proc.stderr).strip().splitlines()[-1:] or [""]
     outcome = GateOutcome.PASS if proc.returncode == 0 else GateOutcome.REJECT
     return VerifierResult(outcome, f"exit {proc.returncode}: {tail[0][:200]}", "ci")
+
+
+def _deliver(stack: Stack, repo: str, run_id: str, task: str, rows: list[dict]) -> dict:
+    """Commit the run's changes to a new branch and open a draft PR with gh."""
+    checks = []
+    for verb in ("create_branch", "push", "open_pr_draft"):
+        d = AutonomyPolicy().authorize("cairn_run", verb, AutonomyTier.REVIEW,
+                                       TrustLevel.TRUSTED, gate_passed=True)
+        checks.append(PolicyCheck(name=verb, outcome=d.outcome.value, detail=d.reason))
+        if not d.allowed:
+            return _record_delivery(stack, run_id, checks, {"reason": d.reason})
+    branch = f"cairn/{run_id}"
+    body = "\n".join([f"Opened as a draft by Cairn run {run_id}. A person reviews and merges.", ""]
+                     + [f"- {r['id']} {r['agent']} ({r['model']}): {r['verdict']}, "
+                        f"gate decision {r['decision']}" for r in rows])
+    steps = [["git", "switch", "-c", branch], ["git", "add", "-A"],
+             ["git", "commit", "-m", f"{task}\n\nCairn {run_id}; decisions in .cairn/cairn.db"],
+             ["git", "push", "-u", "origin", branch],
+             ["gh", "pr", "create", "--draft", "--head", branch, "--title", task[:72], "--body", body]]
+    for argv in steps:
+        try:
+            proc = subprocess.run(argv, cwd=repo, capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            return _record_delivery(stack, run_id, checks, {"branch": branch, "reason": f"{argv[0]}: {exc}"})
+        if proc.returncode != 0:
+            why = (proc.stderr or proc.stdout).strip().splitlines()[-1:] or [""]
+            return _record_delivery(stack, run_id, checks, {
+                "branch": branch, "reason": f"{' '.join(argv[:2])} failed: {why[0][:200]}"})
+    url = proc.stdout.strip().splitlines()[-1] if proc.stdout.strip() else ""
+    return _record_delivery(stack, run_id, checks, {"branch": branch, "url": url})
+
+
+def _record_delivery(stack: Stack, run_id: str, checks: list, result: dict) -> dict:
+    rec = DecisionRecord(
+        decision_id=f"{run_id}:deliver", run_id=run_id, decision_type=DecisionType.DELIVER,
+        policy=PolicyRef(rule_id="autonomy", rule_version="1", checks=checks),
+        verdict_token="DELIVER:draft_pr" if result.get("url") else "DELIVER:not_opened",
+        rationale_ref=f"{run_id}:deliver", tier=RetentionTier.T2)
+    rec.outcome.external_ids.update({k: v for k, v in result.items() if v})
+    stack.ledger.append(rec)
+    return result

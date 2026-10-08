@@ -94,7 +94,7 @@ has Claude Code run:
 
 ```bash
 cairn plan "<task>" --json                          # waves, agent and model per subtask; launches nothing
-cairn run "<task>" --test-cmd "pytest -q" --json    # plan, route, launch, check, record
+cairn run "<task>" --test-cmd "pytest -q" --draft-pr --json   # plan, route, launch, check, deliver
 cairn show [run-id]                                  # the run's decisions in order
 cairn explain <decision-id>                          # why one decision was made
 cairn run --resume <run-id>                          # continue a stopped run from its journal
@@ -107,7 +107,10 @@ test command for agents that edit. A session cannot commit, push, or open a pull
 request, and each one is capped at its share of `--budget-usd`. Each result is checked
 by the test command and by a separate read-only reviewer session; the gate needs both,
 so without `--test-cmd` every result waits for a person. A failed wave stops the run.
-Changes stay in the working tree for you to review and commit.
+With `--draft-pr` (and a clean working tree), a fully passed run is committed to
+`cairn/<run-id>`, pushed, and opened as a draft pull request with `gh`; branch, push,
+and draft are reversible, so the autonomy rules allow them once the gate has passed.
+Merging always waits for a person. Without the flag, changes stay in the working tree.
 
 State lives in `.cairn/` in the repository, which is ignored by git: `cairn.db` (ledger,
 journal, plan cache, memory), `signing.key` (mode 0600) and `signing.pub`. Creating

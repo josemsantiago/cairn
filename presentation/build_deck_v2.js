@@ -36,7 +36,7 @@ const hA = (s, x1, x2, y, o = {}) => x2 >= x1 ? seg(s, x1, y, x2 - x1, 0, { ...o
 const vA = (s, x, y1, y2, o = {}) => y2 >= y1 ? seg(s, x, y1, 0, y2 - y1, { ...o, end: !o.plain }) : seg(s, x, y2, 0, y1 - y2, { ...o, begin: !o.plain });
 function code(s, x, y, w, h, text, fs, lbl) {
   rect(s, x, y, w, h, NAVY2, { flat: true, r: 0.05 });
-  tb(s, lbl || "IN CODE", { x: x + 0.18, y: y + 0.09, w: 2, h: 0.22, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
+  tb(s, lbl || "INSIDE CAIRN", { x: x + 0.18, y: y + 0.09, w: 2, h: 0.22, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
   tb(s, text, { x: x + 0.18, y: y + 0.36, w: w - 0.3, h: h - 0.44, fontSize: fs || 10.5, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.1 });
 }
 function header(s, n, kicker, title, dark) {
@@ -67,7 +67,7 @@ label(s, "WHAT IT IS", 0.6, 2.0);
 tb(s, "An orchestrator you call from Claude Code. Its own code, not the AI model, decides what each agent does, so every run can be reproduced, audited, and explained.",
   { x: 0.6, y: 2.32, w: 5.7, h: 1.0, fontSize: 15, color: SOFT, valign: "top" });
 label(s, "WHAT IT DOES", 0.6, 3.5);
-tb(s, "It turns a request in Claude Code, a schedule, or a webhook into planned, routed, and independently checked work, then hands the change, a Jira update, or a draft pull request to a person to review.",
+tb(s, "It turns a request in Claude Code, a schedule, or a webhook into planned, routed, and independently checked work, and delivers it as a draft pull request for a person to review.",
   { x: 0.6, y: 3.82, w: 5.7, h: 1.3, fontSize: 15, color: SOFT, valign: "top" });
 label(s, "WHAT YOU GET", 0.6, 5.3);
 tb(s, "A signed record of every decision and its reason, work checked by something other than its author, and nothing merged without a person.",
@@ -113,36 +113,44 @@ rules.forEach((r, i) => {
 });
 tb(s, "In this deck, Cairn means its own Python code, which follows fixed rules. The model means the AI model that writes code.",
   { x: 0.6, y: 6.6, w: 12.1, h: 0.4, fontSize: 12, italic: true, color: SL });
-s.addNotes("SAY\nThese six rules are the design on one slide, and each row shows what Cairn's code actually does. Use the line at the bottom to define terms once: Cairn means its own Python code, and the model means the AI that writes code. If you stress one rule, make it the third: the work is approved by something other than the thing that wrote it.\n\nLIKELY QUESTIONS\n\nQ: What does Cairn's own code mean in concrete terms?\nA: The Python package. Scheduling is a topological sort with cycle detection, and routing is a table lookup with integer scores. Neither calls a model, so the same inputs always give the same result.\n\nQ: How is a model answer checked against its format?\nA: The caller passes a JSON schema with the request. The provider adapter validates the returned object against it and raises an error if it does not match, so unvalidated output is never used.\n\nQ: How are permissions enforced?\nA: Each agent has a permission scope in capabilities.yaml, and the router rules out any agent missing a required permission. The autonomy rules authorize risky steps, such as creating a branch, before they run, and merging is never automatic.\n\nQ: What does recording the decision first protect against?\nA: A crash between deciding and acting. Because the routing and gate entries already exist, a restart replays from the record instead of deciding again.");
+s.addNotes("SAY\nThese six rules are the design on one slide, and each row shows what Cairn's code actually does. Use the line at the bottom to define terms once: Cairn means its own Python code, and the model means the AI that writes code. If you stress one rule, make it the third: the work is approved by something other than the thing that wrote it.\n\nLIKELY QUESTIONS\n\nQ: What does Cairn's own code mean in concrete terms?\nA: The Python package. Scheduling is a topological sort with cycle detection, and routing is a table lookup with integer scores. Neither calls a model, so the same inputs always give the same result.\n\nQ: How is a model answer checked against its format?\nA: The caller passes a JSON schema with the request. The provider adapter validates the returned object against it and raises an error if it does not match, so unvalidated output is never used.\n\nQ: How are permissions enforced?\nA: Each agent has a permission scope in capabilities.yaml, and the router rules out any agent missing a required permission. The autonomy rules authorize every step that changes something: a branch or a draft pull request is allowed once the checks pass, and merging is never automatic.\n\nQ: What does recording the decision first protect against?\nA: A crash between deciding and acting. Because the routing and gate entries already exist, a restart replays from the record instead of deciding again.");
 
-// ============ 3. HOW A RUN FLOWS ============
-s = p.addSlide(); header(s, 3, "How a run flows", "Every run follows the same six steps, and each step is recorded");
-legend(s, [[TEAL, "model work"], [NAVY, "Cairn's own code"], [GREEN, "independent check"], [BLUE, "Jira and GitHub"]], 5.85, 1.55);
-const flow = [
-  ["Request\nor trigger", NAVY, "/cairn in Claude\nCode, or a trigger"], ["Plan", TEAL, "Planner and\ncode graph"],
-  ["Route", NAVY, "Router and\nmemory"], ["Write", TEAL, "Your agent, in a\nClaude Code session"],
-  ["Verify", GREEN, "Verification\ngate"], ["Act", BLUE, "Autonomy rules,\nJira, GitHub"]];
-const FX0 = 0.62, FW = 1.72, FST = 2.08, FY = 2.05, FH = 0.95, BUSY = 4.1;
-flow.forEach((f, i) => {
-  const x = FX0 + i * FST;
-  if (i < flow.length - 1) hA(s, x + FW, x + FST, FY + FH / 2);
-  vA(s, x + FW / 2, 3.62, BUSY);
-  node(s, x, FY, FW, FH, f[1], f[0], { fs: 14 });
-  tb(s, f[2], { x, y: 3.08, w: FW, h: 0.52, fontSize: 10.5, color: SL, align: "center", valign: "middle" });
+// ============ 3. THE WHOLE PROCESS ============
+s = p.addSlide(); header(s, 3, "The whole process", "From a prompt in Claude Code to a draft pull request");
+legend(s, [[AMBER, "you"], [NAVY, "Cairn's own code"], [TEAL, "model work"], [GREEN, "independent check"], [BLUE, "GitHub"]], 5.55, 1.48);
+const PX0 = 1.62, PW = 1.42, PST = 1.585;
+const steps = [
+  ["1  You ask", AMBER, "You type /cairn and the task. Claude Code shows Cairn's plan and starts cairn run when you agree.", "Journal: the task and the run options.", "--resume needs only the run id."],
+  ["2  Plan", NAVY, "Cairn splits the task into subtasks and orders them into waves.", "Plan cache and journal. Ledger: CLASSIFY and PLAN entries.", "The same task on the same commit reuses its plan."],
+  ["3  Route", NAVY, "The routing rules score each agent and model for every subtask.", "Ledger: a ROUTE entry with each candidate, score, and margin.", "Every choice can be explained later."],
+  ["4  Write", TEAL, "Each subtask runs as its own claude -p session with only its allowed tools.", "Working tree: the edits. Journal: summary, files, cost, session id.", "After a crash, finished sessions replay instead of rerunning."],
+  ["5  Check", GREEN, "Your test command and a read-only reviewer session must both pass. A failed wave stops the run.", "Ledger: a GATE entry with each verdict. Memory: the outcome.", "Past outcomes improve future routing."],
+  ["6  Draft PR", BLUE, "Cairn commits to cairn/<run-id>, pushes the branch, and opens a draft pull request.", "Git and GitHub: the commit and the draft. Ledger: a DELIVER entry.", "A person reviews and merges."],
+  ["7  Report", AMBER, "Claude Code shows each verdict, the cost, the decision ids, and the PR link.", "Nothing new; it reads the ledger.", "cairn explain <id> says why any step happened."],
+];
+[["What happens", 2.72], ["Saved in", 3.94], ["Why", 5.06]].forEach(([t, y]) =>
+  tb(s, t, { x: 0.6, y, w: 0.95, h: 0.3, fontSize: 10.5, bold: true, color: TEAL }));
+steps.forEach((st, i) => {
+  const x = PX0 + i * PST;
+  if (i < steps.length - 1) hA(s, x + PW, x + PST, 2.2);
+  node(s, x, 1.9, PW, 0.6, st[1], st[0], { fs: 12, flat: true });
+  tb(s, st[2], { x, y: 2.72, w: PW, h: 1.12, fontSize: 10, color: INK, valign: "top" });
+  rect(s, x, 3.94, PW, 1.02, PANEL, { flat: true, r: 0.05 });
+  tb(s, st[3], { x: x + 0.08, y: 3.94, w: PW - 0.16, h: 1.02, fontSize: 9.5, color: INK, valign: "middle" });
+  tb(s, st[4], { x, y: 5.06, w: PW, h: 0.72, fontSize: 9.5, italic: true, color: SL, valign: "top" });
 });
-node(s, FX0, BUSY, FST * 5 + FW, 0.85, NAVY2, "", {});
-tb(s, "Decision ledger, provenance graph, and traces", { x: 0.95, y: BUSY, w: 6.8, h: 0.85, fontSize: 15, bold: true, color: CYAN, valign: "middle" });
-tb(s, "Each step writes one signed, queryable entry.", { x: 7.8, y: BUSY, w: 4.65, h: 0.85, fontSize: 12, italic: true, color: MUTE, valign: "middle", align: "right" });
-rect(s, FX0, 5.3, FST * 5 + FW, 1.1, PANEL, { flat: true });
-tb(s, "A model works only in the two teal steps, and its output is captured so the run can be replayed. The write step is a headless Claude Code session running your agent. Every other step is Cairn's own code, with no model involved.",
-  { x: 0.95, y: 5.3, w: 11.5, h: 1.1, fontSize: 14, color: INK, valign: "middle" });
-s.addNotes("SAY\nThis is the map for the rest of the talk, and the next slides follow these steps in order. Point at the component under each box and stress the plug-in point: the write step is a Claude Code session running your agent, or your own function calling the model you choose. Every step writes to the bar at the bottom, which is what makes a run auditable.\n\nLIKELY QUESTIONS\n\nQ: Which steps actually call a model?\nA: Write always does, through a Claude Code session or your function. Plan can, if you plug in a model-backed classifier; the default uses keyword rules. A checker inside Verify can be an AI reviewer, but the decision to pass is code.\n\nQ: What does captured and replayed mean?\nA: Each step's result is saved in a journal under an idempotency key. Replaying the run returns the saved result instead of calling the model again, so a replay is exact even though the model is not.\n\nQ: What is the difference between the ledger and the provenance graph?\nA: The ledger stores each decision as a signed entry. The provenance graph links those decisions to the events and evidence behind them and to what they produced, so you can walk from a pull request back to the advisory that caused it.");
+rect(s, 0.6, 5.95, 12.13, 0.95, NAVY2, { flat: true });
+tb(s, [{ text: ".cairn/", options: { fontFace: MONO, color: CYAN, bold: true } },
+  { text: "  in the repository, ignored by git.  ", options: { color: LIGHT, bold: true } },
+  { text: "cairn.db holds the signed ledger (decisions), the journal (step results), the plan cache, memory, and the provenance graph. signing.key, readable only by you, signs every ledger entry, so a changed record is detected.", options: { color: SOFT } }],
+  { x: 0.85, y: 5.95, w: 11.7, h: 0.95, fontSize: 11.5, valign: "middle" });
+s.addNotes("SAY\nThis is the whole process on one slide; the rest of the deck zooms into these steps. Read the top row left to right, then pick a column and read it down: what happens, where it is saved, and why. Two stores matter. The journal keeps what each step returned, so a run can resume. The ledger keeps why each decision was made, signed, so a run can be audited and explained. Both live in .cairn/cairn.db in the repository.\n\nLIKELY QUESTIONS\n\nQ: What is the difference between the journal and the ledger?\nA: The journal stores each step's result under a key made from the run and the step, so a restarted run replays finished steps instead of repeating them. The ledger stores each decision with its candidates, scores, and checks, hash-chained and signed, so it can be audited and explained.\n\nQ: Which steps use a model?\nA: Only Write and the reviewer inside Check. Planning, routing, gating, and delivery are Cairn's own code.\n\nQ: What if the machine dies during step 4?\nA: Run cairn run --resume with the run id. Finished sessions replay from the journal and are not paid for twice; the interrupted one runs again.\n\nQ: Can a draft PR open with failing tests?\nA: No. Step 6 runs only when every subtask passed the gate, and the gate needs the test command to pass.\n\nQ: Is .cairn shared with the team?\nA: No. It is local to the checkout and ignored by git. The draft PR lists each subtask with its gate decision id, and shipping the ledger to shared storage is not built yet.");
 
 // ============ 4. SET IT UP ============
 s = p.addSlide(); header(s, 4, "Set it up", "Three things to set up once, then type /cairn");
 const setup = [
-  ["Install Cairn and the skill", "Install the package, then add /cairn to Claude Code. Runs use your Claude Code login.",
-    'pip install -e .\ncairn install-skill\n# from your own code instead:\npip install -e ".[anthropic]"\nexport ANTHROPIC_API_KEY=sk-...'],
+  ["Install Cairn and the skill", "Install the package, add /cairn to Claude Code, and log in to GitHub for draft pull requests.",
+    'pip install -e .\ncairn install-skill\ngh auth login'],
   ["Describe your agents", "Cairn reads your agents from ~/.claude/agents and adds what the router needs from data/capabilities.yaml.",
     "security-reviewer:\n  served: [security/verify]\n  cost_class: frontier\n  autonomy: read_only\n  permission_scope: [read, scan]"],
   ["Set the routing rules", "A short table says which agents and models may take each kind of work. The Route slide shows it in full and explains how a choice is made.",
@@ -155,7 +163,7 @@ setup.forEach((c, i) => {
   tb(s, String(i + 1), { x: x + 0.25, y: 1.97, w: 0.4, h: 0.4, align: "center", valign: "middle", fontSize: 14, bold: true, color: LIGHT });
   tb(s, c[0], { x: x + 0.78, y: 1.97, w: 2.95, h: 0.4, fontSize: 15, bold: true, color: INK, valign: "middle" });
   tb(s, c[1], { x: x + 0.25, y: 2.52, w: 3.4, h: 1.0, fontSize: 12.5, color: SL, valign: "top" });
-  code(s, x + 0.2, 3.6, w - 0.4, 1.9, c[2], 10, i === 2 ? "WHERE IT LIVES" : "IN CODE");
+  code(s, x + 0.2, 3.6, w - 0.4, 1.9, c[2], 10, ["YOU RUN", "YOU WRITE", "WHERE IT LIVES"][i]);
 });
 rect(s, 0.6, 5.95, 12.1, 0.75, NAVY, { flat: true });
 tb(s, [{ text: ".cairn/", options: { fontFace: MONO, color: CYAN, bold: true } },
@@ -168,14 +176,14 @@ s = p.addSlide(); header(s, 5, "Start a run", "From Claude Code, or on a schedul
 rect(s, 0.6, 1.75, 5.9, 2.55, LIGHT, { border: LINE });
 tb(s, "From Claude Code", { x: 0.85, y: 1.9, w: 5.4, h: 0.4, fontSize: 15, bold: true, color: INK });
 tb(s, "Type /cairn and the task. Claude Code runs Cairn for you.", { x: 0.85, y: 2.3, w: 5.4, h: 0.35, fontSize: 12.5, color: SL });
-code(s, 0.8, 2.75, 5.5, 1.4, '> /cairn fix the login bug, update docs, write a test\n$ cairn plan "<task>" --json\n$ cairn run "<task>" --test-cmd "pytest -q" --json\n$ cairn explain <decision-id>', 9.5, "WHAT CLAUDE CODE RUNS");
+code(s, 0.8, 2.75, 5.5, 1.4, '> /cairn fix the login bug, update docs, write a test\n$ cairn plan "<task>" --json\n$ cairn run "<task>" --test-cmd "pytest -q" --draft-pr\n$ cairn explain <decision-id>', 9.5, "WHAT CLAUDE CODE RUNS");
 rect(s, 6.8, 1.75, 5.9, 2.55, LIGHT, { border: LINE });
 tb(s, "Each subtask, as its own session", { x: 7.05, y: 1.9, w: 5.4, h: 0.4, fontSize: 15, bold: true, color: INK });
 tb(s, "Routed model, agent instructions, only the tools it is allowed.", { x: 7.05, y: 2.3, w: 5.4, h: 0.35, fontSize: 12.5, color: SL });
 code(s, 7.0, 2.75, 5.5, 1.4, 'claude -p --model sonnet --permission-mode dontAsk \\\n  --tools Read,Grep,Glob,Edit,Write,Bash \\\n  --allowedTools "Edit,Write,Bash(pytest -q)" \\\n  --append-system-prompt "<implementer.md>"', 9, "WHAT CAIRN LAUNCHES");
 rect(s, 0.6, 4.5, 12.1, 2.25, LIGHT, { border: LINE });
 tb(s, "Unattended, on a schedule or a webhook", { x: 0.85, y: 4.62, w: 6, h: 0.4, fontSize: 15, bold: true, color: INK });
-code(s, 0.8, 5.05, 7.55, 1.55, 'bus = TriggerBus(DurableRunner("journal.db"), stack.ledger,\n                 budget=BudgetGuard(Budget(max_steps=50)), kill_switch=KillSwitch())\nbus.register(FunctionTrigger("nightly-slo",\n             lambda e: e.kind == "cron", sre.as_dict_handler()))\nif CronSchedule("0 2 * * *").due(now):            # 02:00 every day\n    bus.dispatch(Event("cron", "scheduler", f"slo@{today}", check))', 9.5);
+code(s, 0.8, 5.05, 7.55, 1.55, 'bus = TriggerBus(DurableRunner("journal.db"), stack.ledger,\n                 budget=BudgetGuard(Budget(max_steps=50)), kill_switch=KillSwitch())\nbus.register(FunctionTrigger("nightly-slo",\n             lambda e: e.kind == "cron", sre.as_dict_handler()))\nif CronSchedule("0 2 * * *").due(now):            # 02:00 every day\n    bus.dispatch(Event("cron", "scheduler", f"slo@{today}", check))', 9.5, "YOUR SCHEDULER CALLS");
 tb(s, "A webhook works the same way: register a trigger for the event kind and dispatch each delivery. A repeated delivery replays the recorded result instead of acting twice, and the budget and kill switch apply to every run.",
   { x: 8.6, y: 4.75, w: 3.9, h: 1.85, fontSize: 12.5, color: SL, valign: "middle" });
 s.addNotes("SAY\nThis is how the team will use it. You stay in Claude Code and type /cairn with the task. Claude Code shows you Cairn's plan, runs it when you agree, and reports back. Cairn's own code does every step in between, and each subtask runs as its own headless Claude Code session with only the tools Cairn grants. You review and commit the change yourself. The bottom panel is the same engine running unattended, which powers the two workflows later in the deck.\n\nLIKELY QUESTIONS\n\nQ: Does Claude Code decide what runs?\nA: No. The session you type in only starts Cairn and reports back. Cairn's code plans, routes, and gates, and each launched session does exactly one subtask.\n\nQ: Why not let Claude Code spawn its own subagents?\nA: Then a model would choose what runs next, and the run could not be replayed or audited. Launching sessions from Cairn keeps scheduling, tool grants, and model choice in code, and every launch is recorded.\n\nQ: What can a launched session do?\nA: Only what its agent's permissions allow: read tools, edit tools for agents that edit, and the one test command. It runs in dontAsk mode, so anything else is denied, and it cannot commit, push, or open a pull request.\n\nQ: Which agent and model does it use?\nA: The router's choice. The agent's instructions come from its .md file and are appended to the system prompt, and the model comes from the routing rules, so an agent file cannot widen its tools or change its model.\n\nQ: What does it cost, and whose login does it use?\nA: Sessions run under the Claude Code login of the person who started the run. Each session reports its cost, which counts against the run budget, 5 dollars by default. In our live check, a one-file bug fix plus its review cost 47 cents.\n\nQ: What if a run stops halfway?\nA: cairn run --resume replays the finished steps from the journal and continues. Creating .cairn/STOP halts a run before its next session.\n\nQ: We use a different assistant. Does it still work?\nA: Anything that can run a shell command can call the cairn commands. The sessions Cairn launches for each subtask use Claude Code today; from your own code, a writer function can call Anthropic, OpenAI, or Bedrock instead.\n\nQ: How do we run the schedule in production?\nA: Cairn evaluates cron expressions but does not run its own clock. Trigger the dispatch from whatever already runs your jobs, such as a Kubernetes CronJob, a CI schedule, or a systemd timer. A repeated delivery replays the recorded result instead of acting twice.");
@@ -205,7 +213,7 @@ node(s, 10.05, 2.85, 1.15, 0.45, AMBER, "handle", { fs: 10.5, mono: true, flat: 
 tb(s, "reaches 2", { x: 11.3, y: 2.85, w: 1.3, h: 0.45, fontSize: 10.5, italic: true, color: SL, valign: "middle" });
 ["trivial", "small", "moderate", "large"].forEach((b, i) => node(s, 7.05 + i * 1.38, 3.5, 1.25, 0.36,
   b === "small" ? AMBER : PANEL, b, { fs: 11, color: b === "small" ? LIGHT : SL, flat: true, border: b === "small" ? undefined : LINE }));
-tb(s, "The code graph counts how many functions a change can reach and turns that into one of four size bands. The router uses the band to choose the model, as the next slide shows.",
+tb(s, "The code graph counts how many functions a change can reach and turns that into one of four size bands, which the router uses to pick the model. A run takes the band from the plan unless you pass --band.",
   { x: 7.05, y: 4.05, w: 5.4, h: 0.9, fontSize: 13, color: SL, valign: "top" });
 code(s, 7.0, 5.0, 5.5, 1.45, 'g = build_python_graph(".")\ns = change_summary(g, ["func:core.py:parse"])\nb = band(Signals(files=s["files"],\n    fan_out=s["fan_out"]))   # "small"', 9.5);
 s.addNotes("SAY\nThese two steps happen before any code is written. The planner orders the work, so the fix runs first and the docs and tests wait for it. The code graph measures how far a change reaches and turns that into a size band, which the router uses next.\n\nLIKELY QUESTIONS\n\nQ: Does the planner use a model?\nA: It can. Classification and splitting are functions you can replace with model-backed versions; the defaults are keyword rules so everything runs offline and in tests. Ordering into waves is always code.\n\nQ: What if subtasks depend on each other in a loop?\nA: The scheduler checks for cycles first and raises an error that names the subtasks in the loop, instead of producing a plan that can never finish.\n\nQ: When does the plan cache hit?\nA: For the same task text, ignoring case and spacing, on the same commit. A reworded task is planned again, because a wrong cache hit would be worse than a miss.\n\nQ: Which languages does the code graph support?\nA: Python today, using the standard ast module. Calls are matched by name, so reach can be overcounted, which errs toward caution. Other languages need another extractor behind the same graph.");
@@ -277,28 +285,28 @@ GM.forEach((m) => hA(s, 2.05, GS1, m, { plain: true }));
 vA(s, GS1, GM[0], GM[2], { plain: true }); hA(s, GS1, 2.6, 3.15);
 hA(s, 3.65, GS2, 3.15, { plain: true }); vA(s, GS2, GM[0], GM[2], { plain: true });
 GM.forEach((m) => hA(s, GS2, 4.4, m));
-[["Code review", PANEL], ["Test suite", PANEL], ["Security scan", PANEL]].forEach((c, i) =>
+[["Your tests", PANEL], ["Reviewer session", PANEL], ["Security scan", PANEL]].forEach((c, i) =>
   node(s, 0.6, GM[i] - 0.27, 1.45, 0.54, c[1], c[0], { fs: 11.5, color: INK, border: LINE, flat: true }));
 node(s, 2.6, 3.15 - 0.3, 1.05, 0.6, NAVY, "Combine", { fs: 12 });
 [["Pass", GREEN], ["Escalate", AMBER], ["Reject", RED]].forEach((o, i) => node(s, 4.4, GM[i] - 0.25, 1.95, 0.5, o[1], o[0], { fs: 12.5, flat: true }));
-tb(s, "Every checker runs. One reject stops the work, and a pass needs agreement from two different kinds of checker. Anything in between goes to a person.",
+tb(s, "Every checker runs. One reject stops the work, and a pass needs two different kinds of checker to agree, such as your tests and a reviewer. Anything in between goes to a person.",
   { x: 0.6, y: 4.35, w: 5.8, h: 0.95, fontSize: 12.5, color: SL, valign: "top" });
-code(s, 0.6, 5.4, 5.8, 1.2, 'gate = VerificationGate([review, tests, scan],\n                        min_pass=2, ledger=stack.ledger)\nverdict = gate.evaluate(patch, run_id="r1")', 10);
+code(s, 0.6, 5.4, 5.8, 1.2, '$ cairn run "<task>" --test-cmd "pytest -q"\n# checkers: the test command (CI) and a\n# read-only reviewer session (model review)', 10, "IN A RUN");
 // right: autonomy
 tb(s, "Autonomy rules", { x: 6.9, y: 1.65, w: 5.8, h: 0.4, fontSize: 16, bold: true, color: INK });
-const au = [["A read-only action", GREEN, "Allowed"], ["Merge, deploy, delete, or install", AMBER, "A person approves"],
-  ["A reversible action in autonomous mode", GREEN, "Allowed"], ["Anything else", AMBER, "A person approves"]];
+const au = [["A read-only action", GREEN, "Allowed"], ["Branch, push, draft PR, or comment, once the checks pass", GREEN, "Allowed"],
+  ["Merge, deploy, delete, or install", AMBER, "A person approves"], ["Anything else", AMBER, "A person approves"]];
 au.forEach((a, i) => {
   const y = 2.2 + i * 0.6, mid = y + 0.25;
   rect(s, 6.9, y, 3.35, 0.5, PANEL, { flat: true });
-  tb(s, a[0], { x: 7.05, y, w: 3.15, h: 0.5, fontSize: 12, color: INK, valign: "middle", bold: true });
+  tb(s, a[0], { x: 7.05, y, w: 3.15, h: 0.5, fontSize: 11.5, color: INK, valign: "middle", bold: true });
   hA(s, 10.25, 10.6, mid);
   node(s, 10.6, y, 2.1, 0.5, a[1], a[2], { fs: 12, flat: true });
 });
-tb(s, "The four high-risk actions are never automatic and are refused outright on untrusted input. The operator sets the mode for each environment.",
+tb(s, "Checked work reaches a draft pull request on its own, because the gate, draft-only pull requests, and the signed ledger already guard it. Irreversible actions always wait for a person.",
   { x: 6.9, y: 4.65, w: 5.8, h: 0.65, fontSize: 12.5, color: SL, valign: "top" });
-code(s, 6.9, 5.4, 5.8, 1.2, "CVEHandler(..., tier=AutonomyTier.REVIEW)\n# READ_ONLY, REVIEW, or AUTONOMOUS, set per environment", 10);
-s.addNotes("SAY\nThese two mechanisms replace self-grading and unchecked autonomy. The gate needs agreement from different kinds of checker, and the autonomy rows are read top to bottom with the first match winning.\n\nLIKELY QUESTIONS\n\nQ: What counts as a different kind of checker?\nA: Each checker declares a family, such as a model vendor, CI, or a scanner. When more than one family is present, passes must come from at least two, so several reviewers built on the same model cannot approve on their own.\n\nQ: What does escalate do in practice?\nA: The run stops before any branch or pull request is created, and a Jira comment explains why so a person can decide.\n\nQ: How is the autonomy mode set, and can the agent change it?\nA: The operator passes READ_ONLY, REVIEW, or AUTONOMOUS for each handler or environment, and the agent has no way to change it. Unknown or renamed actions count as high risk, so squash_merge is treated like merge.\n\nQ: Can we stop a run that is already going?\nA: The kill switch blocks any new dispatch immediately. In production you also revoke the run's credentials, which stops work already in progress.");
+code(s, 6.9, 5.4, 5.8, 1.2, "REVIEW      default; reversible steps after the checks\nAUTONOMOUS  reversible steps even before them\nREAD_ONLY   no changes at all", 10, "MODES, SET BY THE OPERATOR");
+s.addNotes("SAY\nThe gate decides whether work is good enough; the autonomy rules decide what may happen next without a person. Because the gate already needs your tests and an independent reviewer to agree, reversible steps that deliver checked work, such as a branch and a draft pull request, run on their own. Irreversible steps still wait for a person.\n\nLIKELY QUESTIONS\n\nQ: What counts as a different kind of checker?\nA: Each checker declares a family, such as CI, a model reviewer, or a scanner. When more than one family is present, passes must come from at least two, so a reviewer cannot approve work on its own.\n\nQ: Why can a branch and a draft PR happen without a person?\nA: By then the tests and an independent reviewer have passed the work, the pull request is a draft that cannot merge itself, and every step is in the signed ledger. A branch or a draft is cheap to undo; a merge or a deploy is not, so those still need a person.\n\nQ: What does escalate do in practice?\nA: The run stops before anything is created and says why, in Claude Code or as a Jira comment, so a person can decide.\n\nQ: What are the modes for?\nA: REVIEW is the default. AUTONOMOUS also allows reversible steps before the gate, such as a status comment. READ_ONLY allows no changes at all, for environments where agents should only look. The operator sets the mode, and the agent cannot change it.");
 
 // ============ 8. TRACK AND EXPLAIN ============
 s = p.addSlide(); header(s, 9, "Track and explain", "Every decision is recorded and can be explained");
@@ -320,7 +328,7 @@ rect(s, 0.6, 3.8, 8.0, 2.5, NAVY2, { flat: true, r: 0.05 });
 tb(s, "REAL OUTPUT OF cairn explain FOR THE ROUTING EXAMPLE", { x: 0.8, y: 3.9, w: 7.6, h: 0.25, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
 tb(s, "ROUTE:security-reviewer: security-reviewer:claude-sonnet-5\n  (claude-sonnet-5, effort high).\nRule r-security@policy-2026.09.1, 2 candidate(s) weighed.\nScore 880/1000 (cost_penalty 120, skill_match 1000, ...).\nDecisive: skill_match, cost_penalty. Removing any one\n  of these would change the winner.\nMargin 200 over the runner-up.\nRunner-up security-reviewer:claude-opus-4-8: lower score\n  (680 < 880).",
   { x: 0.8, y: 4.2, w: 7.65, h: 2.05, fontSize: 10, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.05 });
-code(s, 8.85, 3.8, 3.85, 2.5, '$ cairn verify-ledger cairn.db\n$ cairn explain cairn.db <id>\n\nstack.ledger.query(\n    subtask_id="s1")\nstack.ledger.shred(decision_id)', 10);
+code(s, 8.85, 3.8, 3.85, 2.5, '$ cairn verify-ledger\n$ cairn explain <id>\n\nstack.ledger.query(\n    subtask_id="s1")\nstack.ledger.shred(decision_id)', 10, "YOU RUN");
 s.addNotes("SAY\nThis is how work is tracked and audited. From a Jira ticket you can follow the correlation id to the trace, the branch, and every decision, and back. The explanation is unedited output built from the recorded numbers by a template, so it cannot drift from the decision.\n\nLIKELY QUESTIONS\n\nQ: What exactly is signed?\nA: Each entry carries a SHA-256 hash chained to the previous entry and an Ed25519 signature. verify-ledger recomputes every link and checks each signature.\n\nQ: Could someone with database access rewrite history?\nA: They could recompute the hashes but could not forge the signatures without the private key. That is why the key must live outside the database, and why we recommend storing the latest hash somewhere separate.\n\nQ: How can an append-only record support deletion?\nA: Sensitive content is encrypted with its own key per entry. Deleting that key makes the content unreadable. The chain records a keyed hash of the content rather than the content itself, so it still verifies and the deleted data cannot be guessed from the hash.\n\nQ: Where do traces go?\nA: They are kept in memory and can be written out as NDJSON. An OpenTelemetry exporter is included for sending them to the team's collector; connecting it in default_stack is a one-line change that has not been made yet.");
 
 // ============ 9. JIRA AND GITHUB ============
@@ -342,10 +350,10 @@ tb(s, "Creates a branch and opens a draft PR.", { x: COLX[0] + 0.15, y: 3.83, w:
 rect(s, COLX[1], 3.83, COLX[3] + COLW - COLX[1], 0.95, PANEL, { flat: true });
 tb(s, "Creates nothing. Only a ready fix touches the repository, and a person always does the merge.",
   { x: COLX[1] + 0.2, y: 3.83, w: COLX[3] + COLW - COLX[1] - 0.4, h: 0.95, fontSize: 12.5, color: INK, valign: "middle" });
-code(s, 0.6, 5.1, 8.0, 1.5, 'gh = GitHubApp(token, transport=github_urllib_transport,\n               security_mode=True)\njira = JiraCloud("https://acme.atlassian.net", email, api_token,\n                 transport=jira_urllib_transport)', 10);
+code(s, 0.6, 5.1, 8.0, 1.5, 'gh = GitHubApp(token, transport=github_urllib_transport,\n               security_mode=True)\njira = JiraCloud("https://acme.atlassian.net", email, api_token,\n                 transport=jira_urllib_transport)', 10, "SETUP");
 tb(s, "Security mode refuses any pull request that is not a draft. Every write carries an idempotency key, so a retried event never posts twice or opens a second pull request.",
   { x: 8.85, y: 5.1, w: 3.85, h: 1.5, fontSize: 12.5, color: SL, valign: "middle" });
-s.addNotes("SAY\nThis is the integration the team will touch most. Read down a column to see everything that happens for one outcome. The key point is the GitHub row: only a ready fix creates anything in the repository, and it is always a draft.\n\nLIKELY QUESTIONS\n\nQ: What permissions do the tokens need?\nA: GitHub needs to read issues and security alerts, create branches, open pull requests, comment, and label. Jira needs to read issues, comment, create subtasks, and add links. Neither needs merge or admin rights, and we recommend not granting them.\n\nQ: Does it move tickets between statuses?\nA: The Jira client supports transitions, but the two shipped workflows do not change status today. They comment, link pull requests, and open incident subtasks. Adding a transition is a single call.\n\nQ: What prevents duplicate pull requests or comments?\nA: Each write runs in the journal under an idempotency key built from the event, such as the advisory, repository, and base commit, or the check and date. A retried event returns the first result.\n\nQ: Which versions of Jira and GitHub are supported?\nA: GitHub's REST API, including GitHub Enterprise through its base URL, and Jira Cloud's REST v3 API. Jira Data Center would need a small adapter.");
+s.addNotes("SAY\nThis is the integration the team will touch most. Read down a column to see everything that happens for one outcome. The key point is the GitHub row: only a ready fix creates anything in the repository, and it is always a draft.\n\nLIKELY QUESTIONS\n\nQ: What permissions do the tokens need?\nA: GitHub needs to read issues and security alerts, create branches, open pull requests, comment, and label. Jira needs to read issues, comment, create subtasks, and add links. Neither needs merge or admin rights, and we recommend not granting them.\n\nQ: Does it move tickets between statuses?\nA: The Jira client supports transitions, but the two shipped workflows do not change status today. They comment, link pull requests, and open incident subtasks. Adding a transition is a single call.\n\nQ: What prevents duplicate pull requests or comments?\nA: Each write runs in the journal under an idempotency key built from the event, such as the advisory, repository, and base commit, or the check and date. A retried event returns the first result.\n\nQ: Which versions of Jira and GitHub are supported?\nA: GitHub's REST API, including GitHub Enterprise through its base URL, and Jira Cloud's REST v3 API. Jira Data Center would need a small adapter.\n\nQ: Does a /cairn run update Jira?\nA: Not today. A run from Claude Code ends in a draft pull request. The Jira writes on this slide come from the two unattended workflows, and linking a run to a ticket is a small addition.");
 
 // ============ 10. IN PRACTICE ============
 s = p.addSlide(); header(s, 11, "In practice", "Two workflows that run on their own");
@@ -363,7 +371,7 @@ cv.forEach((c, i) => {
   tb(s, c[0], { x: 1.15, y: y - 0.03, w: 3.4, h: 0.44, fontSize: 12.5, color: INK, valign: "middle" });
   node(s, 4.6, y, 1.9, 0.38, c[2], c[1], { fs: 10.5, flat: true });
 });
-code(s, 0.6, 5.3, 5.9, 1.3, "cve = CVEHandler(github=gh, jira=jira, ledger=stack.ledger,\n    provenance=stack.provenance, router=stack.router,\n    make_patch=my_writer)\ncve.handle(advisory)", 9.5);
+code(s, 0.6, 5.3, 5.9, 1.3, "cve = CVEHandler(github=gh, jira=jira, ledger=stack.ledger,\n    provenance=stack.provenance, router=stack.router,\n    make_patch=my_writer)\ncve.handle(advisory)", 9.5, "SETUP");
 tb(s, "A nightly SLO check opens an incident", { x: 6.85, y: 1.65, w: 5.85, h: 0.4, fontSize: 15, bold: true, color: INK });
 const SM = 3.25, SPX = 9.72;
 hA(s, 8.05, 8.3, SM);
@@ -375,7 +383,7 @@ node(s, 9.95, 2.35, 2.75, 0.6, GREEN, "Healthy: note it on the ticket", { fs: 11
 node(s, 9.95, 3.55, 2.75, 0.6, RED, "Breached: open one incident", { fs: 11.5 });
 tb(s, "Every result is recorded. A check that runs twice on the same day opens no second incident, and a malformed event is logged as a rejection.",
   { x: 6.85, y: 4.35, w: 5.85, h: 0.85, fontSize: 12.5, color: SL, valign: "top" });
-code(s, 6.85, 5.3, 5.85, 1.3, "sre = SREHandler(jira=jira, ledger=stack.ledger,\n    provenance=stack.provenance, router=stack.router,\n    probe=my_probe)", 9.5);
+code(s, 6.85, 5.3, 5.85, 1.3, "sre = SREHandler(jira=jira, ledger=stack.ledger,\n    provenance=stack.provenance, router=stack.router,\n    probe=my_probe)", 9.5, "SETUP");
 s.addNotes("SAY\nBoth workflows run without anyone prompting them, and each step on the left names the component that handles it. Step four is where your own model plugs in. The run can open a branch and a draft by itself because both are reversible, while the merge stays with a person.\n\nLIKELY QUESTIONS\n\nQ: What does my_writer have to return?\nA: A dictionary describing the patch: the package, the new version, the fixed version, a diff summary, and whether the tests passed and the scan came back clean. The checkers read those fields. The built-in default is a stub so the flow runs offline.\n\nQ: What does my_probe have to return?\nA: A dictionary with healthy set to true or false, the metric name, and a short detail string, for example from a metrics query. It must be read-only.\n\nQ: What if the advisory does not affect our code?\nA: The run records a no-action decision and comments on the ticket that the code is not affected. No branch or pull request is created.\n\nQ: How do we try this without touching real systems?\nA: Use StubGitHub and StubJira, which record every call in memory, or run cairn demo cve. The test suite works the same way.");
 
 // ============ 11. TRUST AND STATUS ============
@@ -397,7 +405,7 @@ rect(s, 6.9, 1.7, 5.8, 1.45, "FBEEEE", { border: RED, flat: true });
 tb(s, "What we do not claim", { x: 7.15, y: 1.82, w: 5.3, h: 0.38, fontSize: 14, bold: true, color: RED });
 tb(s, "The model is not deterministic, so its output is captured and replayed. An explanation matches the policy's decision, not the model's inner reasoning. The routing margin is a signal to escalate, not a confidence level.",
   { x: 7.15, y: 2.2, w: 5.35, h: 0.9, fontSize: 12, color: INK, valign: "top" });
-[["176", "tests passing", TEAL], ["18", "subsystems", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["180", "tests passing", TEAL], ["18", "subsystems", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 6.9 + i * 1.98;
   rect(s, x, 3.35, 1.84, 1.1, PANEL, { flat: true });
   tb(s, st[0], { x: x + 0.15, y: 3.4, w: 1.6, h: 0.6, fontSize: 28, bold: true, color: st[2] });
@@ -407,7 +415,7 @@ rect(s, 6.9, 4.65, 5.8, 1.67, NAVY, { flat: true });
 tb(s, "Next", { x: 7.15, y: 4.78, w: 5, h: 0.35, fontSize: 14, bold: true, color: CYAN });
 tb(s, "A live run against a sandbox GitHub and Jira, stronger agent isolation, and a benchmark evaluation.",
   { x: 7.15, y: 5.15, w: 5.35, h: 1.05, fontSize: 12.5, color: SOFT, valign: "top" });
-s.addNotes("SAY\nClose the technical part on trust. State the limits on the right before anyone asks, because that is what earns a technical room's confidence. Be precise about status: every component shown is built and tested, and cairn run was checked live through Claude Code on a small repository.\n\nLIKELY QUESTIONS\n\nQ: Has it been independently reviewed?\nA: Yes. Three security review passes and two code reviews ran against it. Every finding was fixed and covered by a regression test, including a weakness in how deleted data was hashed and an autonomy check that let unknown actions through.\n\nQ: How does it handle prompt injection?\nA: Detection plus containment. Quarantine flags known patterns, and a flagged advisory goes to a person. More importantly, decisions use validated structured fields, untrusted input makes autonomy stricter, and irreversible actions always need a person, so a missed injection still cannot merge anything.\n\nQ: What is not built yet?\nA: A live run against real GitHub and Jira, microVM isolation for agents, key-manager storage for the signing key, and benchmark results. Each has an interface waiting for it.\n\nQ: How is it tested?\nA: 176 automated tests that run in about a second, plus two live provider tests that run only when keys are present. cairn run was also checked live through Claude Code. One test also enforces the project's own writing-style rules on its documentation.");
+s.addNotes("SAY\nClose the technical part on trust. State the limits on the right before anyone asks, because that is what earns a technical room's confidence. Be precise about status: every component shown is built and tested, and cairn run was checked live through Claude Code on a small repository.\n\nLIKELY QUESTIONS\n\nQ: Has it been independently reviewed?\nA: Yes. Three security review passes and two code reviews ran against it. Every finding was fixed and covered by a regression test, including a weakness in how deleted data was hashed and an autonomy check that let unknown actions through.\n\nQ: How does it handle prompt injection?\nA: Detection plus containment. Quarantine flags known patterns, and a flagged advisory goes to a person. More importantly, decisions use validated structured fields, untrusted input makes autonomy stricter, and irreversible actions always need a person, so a missed injection still cannot merge anything.\n\nQ: What is not built yet?\nA: A live run against real GitHub and Jira, microVM isolation for agents, key-manager storage for the signing key, and benchmark results. Each has an interface waiting for it.\n\nQ: How is it tested?\nA: 180 automated tests that run in about a second, plus two live provider tests that run only when keys are present. cairn run was also checked live through Claude Code. One test also enforces the project's own writing-style rules on its documentation.");
 
 // ============ 12. QUESTIONS ============
 s = p.addSlide(); header(s, 13, "Questions", "Answers to what usually comes up", true);

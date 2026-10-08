@@ -8,17 +8,18 @@ would suggest on its own, because the two combine multiplicatively: an
 autonomous agent acting on untrusted input is the lethal-trifecta case this
 whole module exists to stop.
 
-Hard rules, in force order:
+Rules, in force order. The verification gate, draft-only pull requests, and the
+signed ledger already stand between an agent and the codebase, so reversible
+steps that deliver checked work do not need a person as well:
 1. READ_ONLY tier may never perform a world-changing verb.
-2. merge / deploy / delete / install are never autonomous, full stop. Untrusted
-   input asking for one of these is denied outright; trusted input still needs
-   a human (require_approval).
-3. Untrusted input driving any other world-changing verb needs a human, unless
-   the tier is explicitly AUTONOMOUS and the verb is on the reversible
-   allowlist (create_branch, open_pr_draft, comment) — those are cheap to undo.
-4. Trusted input under AUTONOMOUS tier is allowed only for the same reversible
-   allowlist; anything else world-changing still needs a human.
-5. REVIEW tier always needs a human for world-changing verbs, trusted or not.
+2. merge / deploy / delete / install (and their families) are never autonomous.
+   Untrusted input asking for one is denied; trusted input needs a human.
+3. A reversible verb (branch, push to a new branch, draft PR, comment, label) is
+   allowed once the work it delivers has passed the gate, in REVIEW or
+   AUTONOMOUS tier, whatever the input's trust.
+4. Before the gate, AUTONOMOUS tier may still take reversible steps; REVIEW
+   tier needs a human.
+5. Anything else world-changing, including unknown verbs, needs a human.
 """
 
 from __future__ import annotations
@@ -44,9 +45,10 @@ WORLD_CHANGING: frozenset[str] = frozenset({
     "label", "assign", "tag_release",
 })
 
-# Verbs cheap enough to undo that an AUTONOMOUS agent may perform them
-# unattended even on untrusted input.
-REVERSIBLE_ALLOWLIST: frozenset[str] = frozenset({"create_branch", "open_pr_draft", "comment"})
+# Verbs cheap enough to undo: a branch can be deleted, a draft closed, a comment
+# edited. "push" means pushing a new branch, never force-pushing a shared one.
+REVERSIBLE_ALLOWLIST: frozenset[str] = frozenset(
+    {"create_branch", "push", "open_pr_draft", "comment", "label"})
 
 # Verbs a human must always approve, by exact name OR family substring, so
 # squash_merge / rebase_merge / delete_branch / force_deploy are all caught.
@@ -84,6 +86,7 @@ class AutonomyPolicy:
 
     def authorize(
         self, action: str, verb: str, tier: AutonomyTier, trust: TrustLevel,
+        gate_passed: bool = False,
     ) -> Decision:
         verb = verb.strip().lower()
         if verb in BENIGN:
@@ -103,6 +106,7 @@ class AutonomyPolicy:
                         detail=trust.value),
             PolicyCheck(name="never_autonomous",
                         outcome="fail" if never else "n/a", detail=verb),
+            PolicyCheck(name="gate", outcome="pass" if gate_passed else "n/a"),
         ]
 
         if tier is AutonomyTier.READ_ONLY:
@@ -119,36 +123,33 @@ class AutonomyPolicy:
                              f"{verb} is never autonomous; a human must approve",
                              tuple(checks))
 
-        reversible = verb in REVERSIBLE_ALLOWLIST
-        if tier is AutonomyTier.AUTONOMOUS and reversible:
-            return Decision(action, verb, AuthzOutcome.ALLOW,
-                             "autonomous tier, reversible verb", tuple(checks))
-
-        if trust is TrustLevel.UNTRUSTED:
+        if verb in REVERSIBLE_ALLOWLIST:
+            if gate_passed:
+                return Decision(action, verb, AuthzOutcome.ALLOW,
+                                 "reversible step delivering work that passed the gate",
+                                 tuple(checks))
+            if tier is AutonomyTier.AUTONOMOUS:
+                return Decision(action, verb, AuthzOutcome.ALLOW,
+                                 "autonomous tier, reversible verb", tuple(checks))
             return Decision(action, verb, AuthzOutcome.REQUIRE_APPROVAL,
-                             "untrusted input driving a world-changing verb requires approval",
-                             tuple(checks))
-
-        if tier is AutonomyTier.AUTONOMOUS:
-            return Decision(action, verb, AuthzOutcome.REQUIRE_APPROVAL,
-                             f"{verb} is not on the autonomous-tier reversible allowlist",
+                             "review tier needs the gate to pass before a reversible step",
                              tuple(checks))
 
         return Decision(action, verb, AuthzOutcome.REQUIRE_APPROVAL,
-                         "review tier requires human approval for world-changing actions",
+                         f"{verb} is not a reversible step; a human must approve",
                          tuple(checks))
 
 
 def enforce(
     action: str, verb: str, tier: AutonomyTier, trust: TrustLevel,
-    policy: AutonomyPolicy | None = None,
+    policy: AutonomyPolicy | None = None, gate_passed: bool = False,
 ) -> Decision:
     """Authorize, raising PolicyDenied on a deny outcome.
 
     A require_approval outcome is returned, not raised — the caller routes it
     to a human (e.g. a HITL_APPROVAL node) rather than treating it as an error.
     """
-    decision = (policy or AutonomyPolicy()).authorize(action, verb, tier, trust)
+    decision = (policy or AutonomyPolicy()).authorize(action, verb, tier, trust, gate_passed)
     if decision.outcome is AuthzOutcome.DENY:
         raise PolicyDenied(f"{action}: {decision.reason}")
     return decision
