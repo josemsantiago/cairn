@@ -159,8 +159,8 @@ s.addNotes("This is the thesis, so say it slowly. You cannot make a hosted model
 // ===================== 6. PRINCIPLES =====================
 s = p.addSlide(); header(s, 2, "Six rules turn that idea into enforced behavior");
 const princ = [
-  ["The program owns the plan", "Control flow, scheduling, and merging run as code, not as a model following instructions."],
-  ["Prompts advise, code enforces", "Every model output is validated and limited in scope before the program acts on it."],
+  ["Cairn decides what runs next", "Cairn's own code schedules, routes, and merges. The model is never asked what to do next."],
+  ["Prompts guide, Cairn checks", "Cairn checks every model answer against the expected format before using it."],
   ["Every output is a proposal", "Work counts as done only when independent checkers approve it. The author never approves itself."],
   ["Record the verdict first", "A decision is written down before its action runs, so a crash or retry cannot skip it."],
   ["Treat outside input as hostile", "Untrusted text is quarantined, and each agent works only within the permissions it was given."],
@@ -539,7 +539,7 @@ s = p.addSlide(); header(s, 5, "Security is part of the architecture, not an add
 const sec = [
   ["Quarantine", "Outside text is checked for injection and fenced off before any model reads it."],
   ["Least privilege", "Each agent has a permission scope, and the router never sends it work outside that scope."],
-  ["Hard limits", "Per-run ceilings on cost, steps, and time, plus a kill switch, keep every run small."],
+  ["Hard limits", "Caps on cost, steps, and time, plus a kill switch for new work, keep every run small."],
   ["Validated identifiers", "Ticket keys, repository names, and advisory fields are checked and encoded before they reach an API."],
   ["Signed audit trail", "Decisions are signed and chained, so any change to the record can be detected."],
   ["Right to erasure", "Personal data can be deleted while the audit chain still verifies."],
@@ -602,7 +602,7 @@ const qa = [
   ["Does it ever merge code?", "No. It opens a draft, and a person merges. Merging is never an automatic action."],
   ["How do we audit a run?", "Query the signed ledger by run, subtask, or trace. Every decision carries its reason."],
   ["What if a ticket is malicious?", "The text is quarantined, an injection attempt goes to a person, and decisions use validated fields."],
-  ["Can a run overspend?", "No. Each run has ceilings on cost, steps, and time, and a kill switch stops it at once."],
+  ["Can a run overspend?", "Not once you set a budget. A run that crosses its cost, step, or time cap stops, and a kill switch blocks new runs at once."],
   ["Can we reproduce a route?", "Yes. The same inputs under the same policy version always route the same way."],
 ];
 qa.forEach((c, i) => {

@@ -34,15 +34,15 @@ function seg(s, x, y, w, h, o = {}) {
 }
 const hA = (s, x1, x2, y, o = {}) => x2 >= x1 ? seg(s, x1, y, x2 - x1, 0, { ...o, end: !o.plain }) : seg(s, x2, y, x1 - x2, 0, { ...o, begin: !o.plain });
 const vA = (s, x, y1, y2, o = {}) => y2 >= y1 ? seg(s, x, y1, 0, y2 - y1, { ...o, end: !o.plain }) : seg(s, x, y2, 0, y1 - y2, { ...o, begin: !o.plain });
-function code(s, x, y, w, h, text, fs) {
+function code(s, x, y, w, h, text, fs, lbl) {
   rect(s, x, y, w, h, NAVY2, { flat: true, r: 0.05 });
-  tb(s, "IN CODE", { x: x + 0.18, y: y + 0.09, w: 2, h: 0.22, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
+  tb(s, lbl || "IN CODE", { x: x + 0.18, y: y + 0.09, w: 2, h: 0.22, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
   tb(s, text, { x: x + 0.18, y: y + 0.36, w: w - 0.3, h: h - 0.44, fontSize: fs || 10.5, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.1 });
 }
 function header(s, n, kicker, title, dark) {
   s.background = { color: dark ? NAVY : LIGHT };
   tb(s, kicker.toUpperCase(), { x: 0.6, y: 0.42, w: 9, h: 0.3, fontSize: 12, bold: true, color: TEAL, charSpacing: 2 });
-  tb(s, `${n} / 12`, { x: 11.7, y: 0.42, w: 1.0, h: 0.3, fontSize: 11, color: dark ? MUTE : SL, align: "right" });
+  tb(s, `${n} / 13`, { x: 11.7, y: 0.42, w: 1.0, h: 0.3, fontSize: 11, color: dark ? MUTE : SL, align: "right" });
   tb(s, title, { x: 0.6, y: 0.72, w: 12.1, h: 0.75, fontSize: 28, bold: true, color: dark ? LIGHT : INK });
 }
 function legend(s, items, x, y) {
@@ -64,7 +64,7 @@ const ac = (t, i) => ({ text: t, options: { color: i ? TEAL : LIGHT, bold: !!i }
 tb(s, [ac("("), ac("C", 1), ac("oordinated "), ac("A", 1), ac("gents with "), ac("I", 1), ac("nspectable, "),
   ac("R", 1), ac("eplayable "), ac("N", 1), ac("odes)")], { x: 0.62, y: 1.25, w: 7.5, h: 0.4, fontSize: 16 });
 label(s, "WHAT IT IS", 0.6, 2.0);
-tb(s, "An orchestrator that runs software-engineering agents inside a deterministic program, so every run can be reproduced, audited, and explained.",
+tb(s, "An orchestrator for software-engineering agents whose own code, not the AI model, decides what runs, so every run can be reproduced, audited, and explained.",
   { x: 0.6, y: 2.32, w: 5.7, h: 1.0, fontSize: 15, color: SOFT, valign: "top" });
 label(s, "WHAT IT DOES", 0.6, 3.5);
 tb(s, "It turns a request, a schedule, or a webhook into planned, routed, and independently checked work. Then it updates Jira and opens a draft pull request for a person to review and merge.",
@@ -89,15 +89,15 @@ cols.forEach(([name, col, items], i) => {
 node(s, CX0, BASEY, 4 * CST - (CST - CW), 0.72, NAVY2, "Shared graph and signed decision ledger", { fs: 13.5, color: CYAN, border: "27455F" });
 tb(s, "Each component sits behind a typed interface and can be swapped on its own.",
   { x: CX0, y: 6.05, w: 5.9, h: 0.4, fontSize: 11.5, italic: true, color: MUTE });
-s.addNotes("Start with the whole picture so the team knows what they are looking at before any detail. Read the three left-hand statements, then point at the four columns: deciding what to do, executing it safely, recording why, and connecting to your tools. Everything shares one graph and one signed ledger at the bottom, which is why any run can be traced end to end. The name expands to Coordinated Agents with Inspectable, Replayable Nodes, and a cairn is also a stack of stones that marks a trail. Next, the rules every one of these components follows.");
+s.addNotes("SAY\nStart with the whole system. Read the three statements on the left, then walk the four columns: deciding what to do, executing it safely, recording why, and connecting to your tools. Everything shares one graph and one signed ledger, which is why any run can be traced end to end. The name stands for Coordinated Agents with Inspectable, Replayable Nodes, and a cairn is also a stack of stones that marks a trail.\n\nLIKELY QUESTIONS\n\nQ: Is this an agent framework like LangGraph or CrewAI?\nA: No. Those help you build agents. Cairn sits above agents: it decides which one runs, checks the result, and records why. It is plain Python with no framework dependency, and your existing Claude Code subagents are the specialists it routes work to.\n\nQ: What does it run on?\nA: Python 3.11. The core needs pydantic, cryptography, and PyYAML. The Anthropic, OpenAI, and Bedrock SDKs are optional extras.\n\nQ: Where is state kept?\nA: In SQLite. The ledger, provenance graph, and memory share one file, and the plan cache and run journal can use their own. No database server is needed.\n\nQ: Is it a service we have to host?\nA: No. It is a library with a small command line. You call it from an existing service or scheduled job.");
 
 // ============ 2. THE RULES ============
 s = p.addSlide(); header(s, 2, "The rules", "Six rules, and what each one means in practice");
 tb(s, "RULE", { x: 1.25, y: 1.6, w: 3, h: 0.28, fontSize: 11, bold: true, color: MUTE, charSpacing: 2 });
 tb(s, "IN PRACTICE", { x: 5.15, y: 1.6, w: 3, h: 0.28, fontSize: 11, bold: true, color: MUTE, charSpacing: 2 });
 const rules = [
-  ["The program owns the plan", "Scheduling, routing, and merging are code. The model never decides what runs next."],
-  ["Prompts advise, code enforces", "Model output is checked against a schema before it is used, and each agent stays inside its permission scope."],
+  ["Cairn decides what runs next", "Cairn's own code schedules, routes, and merges. The model is never asked what to do next."],
+  ["Prompts guide, Cairn checks", "The prompt says what the model should return. Cairn checks each answer against that format and blocks actions outside the agent's permissions."],
   ["Every output is a proposal", "Work is done only when checkers of at least two different kinds pass it. The author never approves itself."],
   ["Record the decision first", "Routing and gate decisions are written to the ledger before the action they allow."],
   ["Treat outside input as hostile", "Ticket and advisory text is quarantined, and nothing irreversible happens without a person."],
@@ -111,11 +111,13 @@ rules.forEach((r, i) => {
   tb(s, r[0], { x: 1.25, y, w: 3.75, h: 0.68, fontSize: 15, bold: true, color: INK, valign: "middle" });
   tb(s, r[1], { x: 5.15, y, w: 7.4, h: 0.68, fontSize: 14, color: SL, valign: "middle" });
 });
-s.addNotes("These six rules are the design in one slide. Each row pairs the rule with what it actually does in the code, so nobody has to take it on faith. If you stress one, make it the third: the work is approved by something other than the thing that wrote it. Next, how a single run moves through the components while following these rules.");
+tb(s, "In this deck, Cairn means its own Python code, which follows fixed rules. The model means the AI model that writes code.",
+  { x: 0.6, y: 6.6, w: 12.1, h: 0.4, fontSize: 12, italic: true, color: SL });
+s.addNotes("SAY\nThese six rules are the design on one slide, and each row shows what Cairn's code actually does. Use the line at the bottom to define terms once: Cairn means its own Python code, and the model means the AI that writes code. If you stress one rule, make it the third: the work is approved by something other than the thing that wrote it.\n\nLIKELY QUESTIONS\n\nQ: What does Cairn's own code mean in concrete terms?\nA: The Python package. Scheduling is a topological sort with cycle detection, and routing is a table lookup with integer scores. Neither calls a model, so the same inputs always give the same result.\n\nQ: How is a model answer checked against its format?\nA: The caller passes a JSON schema with the request. The provider adapter validates the returned object against it and raises an error if it does not match, so unvalidated output is never used.\n\nQ: How are permissions enforced?\nA: Each agent has a permission scope in capabilities.yaml, and the router rules out any agent missing a required permission. The autonomy rules authorize risky steps, such as creating a branch, before they run, and merging is never automatic.\n\nQ: What does recording the decision first protect against?\nA: A crash between deciding and acting. Because the routing and gate entries already exist, a restart replays from the record instead of deciding again.");
 
 // ============ 3. HOW A RUN FLOWS ============
 s = p.addSlide(); header(s, 3, "How a run flows", "Every run follows the same six steps, and each step is recorded");
-legend(s, [[TEAL, "model work"], [NAVY, "program step"], [GREEN, "independent check"], [BLUE, "Jira and GitHub"]], 6.25, 1.55);
+legend(s, [[TEAL, "model work"], [NAVY, "Cairn's own code"], [GREEN, "independent check"], [BLUE, "Jira and GitHub"]], 5.85, 1.55);
 const flow = [
   ["Request\nor trigger", NAVY, "Trigger bus, CLI,\nor your code"], ["Plan", TEAL, "Planner and\ncode graph"],
   ["Route", NAVY, "Router and\nmemory"], ["Write", TEAL, "Your model, via\nthe provider"],
@@ -132,9 +134,9 @@ node(s, FX0, BUSY, FST * 5 + FW, 0.85, NAVY2, "", {});
 tb(s, "Decision ledger, provenance graph, and traces", { x: 0.95, y: BUSY, w: 6.8, h: 0.85, fontSize: 15, bold: true, color: CYAN, valign: "middle" });
 tb(s, "Each step writes one signed, queryable entry.", { x: 7.8, y: BUSY, w: 4.65, h: 0.85, fontSize: 12, italic: true, color: MUTE, valign: "middle", align: "right" });
 rect(s, FX0, 5.3, FST * 5 + FW, 1.1, PANEL, { flat: true });
-tb(s, "A model works only in the two teal steps, and its output is captured so the run can be replayed. The write step is a function you provide that calls Anthropic, OpenAI, or Bedrock through one provider interface. Everything else is ordinary code.",
+tb(s, "A model works only in the two teal steps, and its output is captured so the run can be replayed. The write step is a function you provide that calls Anthropic, OpenAI, or Bedrock. Every other step is Cairn's own code, with no model involved.",
   { x: 0.95, y: 5.3, w: 11.5, h: 1.1, fontSize: 14, color: INK, valign: "middle" });
-s.addNotes("This is the map for the rest of the talk; the next slides walk these steps in order. Point out the component named under each box, and stress the plug-in point: the write step is your own function calling your chosen model through the provider interface, so you keep control of which model writes code. Every step writes to the bar at the bottom, which is what makes a run auditable. Next, what it takes to set Cairn up.");
+s.addNotes("SAY\nThis is the map for the rest of the talk, and the next slides follow these steps in order. Point at the component under each box and stress the plug-in point: the write step is your own function calling the model you choose. Every step writes to the bar at the bottom, which is what makes a run auditable.\n\nLIKELY QUESTIONS\n\nQ: Which steps actually call a model?\nA: Write always does, through your function. Plan can, if you plug in a model-backed classifier; the default uses keyword rules. A checker inside Verify can be an AI reviewer, but the decision to pass is code.\n\nQ: What does captured and replayed mean?\nA: Each step's result is saved in a journal under an idempotency key. Replaying the run returns the saved result instead of calling the model again, so a replay is exact even though the model is not.\n\nQ: What is the difference between the ledger and the provenance graph?\nA: The ledger stores each decision as a signed entry. The provenance graph links those decisions to the events and evidence behind them and to what they produced, so you can walk from a pull request back to the advisory that caused it.");
 
 // ============ 4. SET IT UP ============
 s = p.addSlide(); header(s, 4, "Set it up", "Three things to configure, then one line to build the stack");
@@ -143,8 +145,8 @@ const setup = [
     'pip install -e ".[anthropic]"\n# other extras: openai, bedrock\nexport ANTHROPIC_API_KEY=sk-...\nexport AWS_PROFILE=my-profile'],
   ["Describe your agents", "Cairn reads your agents from ~/.claude/agents and adds what the router needs from data/capabilities.yaml.",
     "security-reviewer:\n  served: [security/verify]\n  cost_class: frontier\n  autonomy: read_only\n  permission_scope: [read, scan]"],
-  ["Set the routing policy", "Routing is a versioned table. Edit the rules and bump the version so every decision records which table made it.",
-    'Policy("policy-2026.10.1", rules=(\n Rule("r-security", "security", (\n  CandidateSpec("security-reviewer",\n   "claude-sonnet-5", "high"),)),\n))'],
+  ["Set the routing rules", "A short table says which agents and models may take each kind of work. The Route slide shows it in full and explains how a choice is made.",
+    "cairn/router/policy.py\nversion: policy-2026.09.1\n9 kinds of work, plus a fallback"],
 ];
 setup.forEach((c, i) => {
   const x = 0.6 + i * 4.1, w = 3.85;
@@ -153,13 +155,13 @@ setup.forEach((c, i) => {
   tb(s, String(i + 1), { x: x + 0.25, y: 1.97, w: 0.4, h: 0.4, align: "center", valign: "middle", fontSize: 14, bold: true, color: LIGHT });
   tb(s, c[0], { x: x + 0.78, y: 1.97, w: 2.95, h: 0.4, fontSize: 15, bold: true, color: INK, valign: "middle" });
   tb(s, c[1], { x: x + 0.25, y: 2.52, w: 3.4, h: 1.0, fontSize: 12.5, color: SL, valign: "top" });
-  code(s, x + 0.2, 3.6, w - 0.4, 1.9, c[2], 10);
+  code(s, x + 0.2, 3.6, w - 0.4, 1.9, c[2], 10, i === 2 ? "WHERE IT LIVES" : "IN CODE");
 });
 rect(s, 0.6, 5.95, 12.1, 0.75, NAVY, { flat: true });
 tb(s, [{ text: 'stack = default_stack("cairn.db")', options: { fontFace: MONO, color: CYAN, bold: true } },
   { text: "    loads your agents, signs the ledger, applies memory, and wires the router and tracing.", options: { color: LIGHT } }],
   { x: 0.9, y: 5.95, w: 11.6, h: 0.75, fontSize: 13, valign: "middle" });
-s.addNotes("This is the whole setup. Install the package with the provider you want and export its key. Describe each agent once in capabilities.yaml, which is what lets the router reason about cost, permissions, and autonomy. Routing rules live in a versioned table, so a routing change is reviewed like code and every decision records which version made it. Then default_stack builds everything with one call. Next, the ways to start a run once it is set up.");
+s.addNotes("SAY\nThis is the whole setup. Install the package with the provider you use, describe each agent once, and keep the routing rules in one versioned file. Then default_stack builds everything with one call.\n\nLIKELY QUESTIONS\n\nQ: Do we need all three model providers?\nA: No. Install only the one you use. Keys come from the constructor or the standard variables ANTHROPIC_API_KEY and OPENAI_API_KEY. Bedrock uses your normal AWS credentials and AWS_REGION.\n\nQ: What if an agent is missing from capabilities.yaml?\nA: It still loads from its .md file with safe defaults: review-level autonomy, a permission scope taken from its tools list, and a guessed area of work. Adding it to capabilities.yaml makes its routing data exact.\n\nQ: Where does the signing key live?\nA: default_stack generates an Ed25519 key for each process and exposes only the public key. For production, load a persistent key from your key manager so signatures still verify after a restart. That wiring is not built yet.\n\nQ: Does it need network access?\nA: Only for model calls and the GitHub and Jira APIs. Everything else runs locally.");
 
 // ============ 5. START A RUN ============
 s = p.addSlide(); header(s, 5, "Start a run", "From the terminal, from your code, or on a schedule");
@@ -176,54 +178,97 @@ tb(s, "On a schedule or a webhook", { x: 0.85, y: 4.62, w: 6, h: 0.4, fontSize: 
 code(s, 0.8, 5.05, 7.55, 1.55, 'bus = TriggerBus(DurableRunner("journal.db"), stack.ledger,\n                 budget=BudgetGuard(Budget(max_steps=50)), kill_switch=KillSwitch())\nbus.register(FunctionTrigger("nightly-slo",\n             lambda e: e.kind == "cron", sre.as_dict_handler()))\nif CronSchedule("0 2 * * *").due(now):            # 02:00 every day\n    bus.dispatch(Event("cron", "scheduler", f"slo@{today}", check))', 9.5);
 tb(s, "A webhook works the same way: register a trigger for the event kind and dispatch each delivery. A repeated delivery replays the recorded result instead of acting twice, and the budget and kill switch apply to every run.",
   { x: 8.6, y: 4.75, w: 3.9, h: 1.85, fontSize: 12.5, color: SL, valign: "middle" });
-s.addNotes("One engine, three doors. The terminal is for demos and inspection. The library is how you plan and route a task from your own service. The trigger bus is how unattended work runs: each event has an id, so a webhook that fires twice still produces one result. The cron expression is standard, so 0 2 star star star means two in the morning every day. Next, how Cairn decides what to do with a task.");
+s.addNotes("SAY\nOne engine, three entry points. The terminal is for demos and inspection, the library is how you plan and route from your own service, and the trigger bus runs unattended work.\n\nLIKELY QUESTIONS\n\nQ: How do we run the schedule in production?\nA: Cairn evaluates cron expressions but does not run its own clock. Trigger the dispatch from whatever already runs your jobs, such as a Kubernetes CronJob, a CI schedule, or a systemd timer.\n\nQ: How do webhooks reach it?\nA: Your existing web endpoint turns the request into an Event with a stable id, such as the advisory id, and calls bus.dispatch. Cairn does not include an HTTP server.\n\nQ: What if the same event arrives twice?\nA: Each run is keyed by trigger name and event id in the journal, so the second delivery returns the recorded result. It does not run again or count against the budget again.\n\nQ: What does the budget limit?\nA: Steps, cost, and wall-clock time, each with its own ceiling. Crossing any of them stops the run with an error, and the kill switch blocks any new dispatch at once.");
 
-// ============ 6. DECIDE ============
-s = p.addSlide(); header(s, 6, "Decide", "Plan the work, measure its size, and route it");
-const dec = [
-  ["Plan", "The planner classifies the task, splits it into subtasks that declare what they provide and need, and orders them into waves. A repeated task reuses its cached plan.",
-    'Planner(cache=PlanCache())\n    .plan(task, repo_sha)'],
-  ["Size", "The code graph counts how many functions a change can reach. A wider reach picks a stronger model and a larger budget.",
-    'g = build_python_graph(".")\ns = change_summary(g, changed)\nb = band(Signals(files=s["files"],\n    fan_out=s["fan_out"]))'],
-  ["Route", "A versioned policy scores each candidate agent and model. Memory adds a small bonus for agents that have passed before.",
-    'stack.router.route(RouteRequest(\n    run_id="r1", domain="security",\n    action="verify", band=b))'],
+// ============ 6. PLAN AND SIZE ============
+s = p.addSlide(); header(s, 6, "Decide", "Plan the work and measure its size");
+rect(s, 0.6, 1.75, 5.9, 4.85, LIGHT, { border: LINE });
+rect(s, 6.8, 1.75, 5.9, 4.85, LIGHT, { border: LINE });
+node(s, 0.85, 1.95, 1.3, 0.42, TEAL, "Plan", { fs: 13, flat: true });
+node(s, 7.05, 1.95, 1.3, 0.42, NAVY, "Size", { fs: 13, flat: true });
+// plan: the fix runs first, docs and tests depend on it
+tb(s, "Wave 1", { x: 0.85, y: 2.55, w: 1.3, h: 0.28, fontSize: 10.5, bold: true, color: TEAL });
+node(s, 0.85, 2.85, 1.3, 0.45, NAVYCARD, "bug fix", { fs: 10.5, color: CYAN, flat: true });
+hA(s, 2.15, 2.6, 3.075);
+tb(s, "Wave 2", { x: 2.6, y: 2.55, w: 1.3, h: 0.28, fontSize: 10.5, bold: true, color: TEAL });
+node(s, 2.6, 2.85, 1.3, 0.45, NAVYCARD, "docs", { fs: 10.5, color: CYAN, flat: true });
+node(s, 4.0, 2.85, 1.3, 0.45, NAVYCARD, "tests", { fs: 10.5, color: CYAN, flat: true });
+tb(s, "The planner classifies the task, splits it into subtasks that say what they need and what they provide, and orders them into waves. Subtasks in the same wave can run side by side. The same task on the same code reuses its cached plan.",
+  { x: 0.85, y: 3.55, w: 5.4, h: 1.35, fontSize: 13, color: SL, valign: "top" });
+code(s, 0.8, 5.0, 5.5, 1.45, 'task = "Fix the login bug, update docs, write a test"\nplan = Planner(cache=PlanCache()).plan(task, repo_sha)\nplan.waves   # [["s0"], ["s1", "s2"]]', 9.5);
+// size: reach chain and the resulting band
+node(s, 7.05, 2.85, 1.1, 0.45, RED, "parse", { fs: 10.5, mono: true, flat: true });
+hA(s, 8.15, 8.45, 3.075);
+node(s, 8.45, 2.85, 1.3, 0.45, AMBER, "validate", { fs: 10.5, mono: true, flat: true });
+hA(s, 9.75, 10.05, 3.075);
+node(s, 10.05, 2.85, 1.15, 0.45, AMBER, "handle", { fs: 10.5, mono: true, flat: true });
+tb(s, "reaches 2", { x: 11.3, y: 2.85, w: 1.3, h: 0.45, fontSize: 10.5, italic: true, color: SL, valign: "middle" });
+["trivial", "small", "moderate", "large"].forEach((b, i) => node(s, 7.05 + i * 1.38, 3.5, 1.25, 0.36,
+  b === "small" ? AMBER : PANEL, b, { fs: 11, color: b === "small" ? LIGHT : SL, flat: true, border: b === "small" ? undefined : LINE }));
+tb(s, "The code graph counts how many functions a change can reach and turns that into one of four size bands. The router uses the band to choose the model, as the next slide shows.",
+  { x: 7.05, y: 4.05, w: 5.4, h: 0.9, fontSize: 13, color: SL, valign: "top" });
+code(s, 7.0, 5.0, 5.5, 1.45, 'g = build_python_graph(".")\ns = change_summary(g, ["func:core.py:parse"])\nb = band(Signals(files=s["files"],\n    fan_out=s["fan_out"]))   # "small"', 9.5);
+s.addNotes("SAY\nThese two steps happen before any code is written. The planner orders the work, so the fix runs first and the docs and tests wait for it. The code graph measures how far a change reaches and turns that into a size band, which the router uses next.\n\nLIKELY QUESTIONS\n\nQ: Does the planner use a model?\nA: It can. Classification and splitting are functions you can replace with model-backed versions; the defaults are keyword rules so everything runs offline and in tests. Ordering into waves is always code.\n\nQ: What if subtasks depend on each other in a loop?\nA: The scheduler checks for cycles first and raises an error that names the subtasks in the loop, instead of producing a plan that can never finish.\n\nQ: When does the plan cache hit?\nA: For the same task text, ignoring case and spacing, on the same commit. A reworded task is planned again, because a wrong cache hit would be worse than a miss.\n\nQ: Which languages does the code graph support?\nA: Python today, using the standard ast module. Calls are matched by name, so reach can be overcounted, which errs toward caution. Other languages need another extractor behind the same graph.");
+
+// ============ 7. ROUTE ============
+s = p.addSlide(); header(s, 7, "Route", "How routing picks an agent and a model");
+tb(s, "The routing rules", { x: 0.6, y: 1.62, w: 6, h: 0.38, fontSize: 15, bold: true, color: INK });
+const TX = [0.6, 2.2, 4.95], TW = [1.6, 2.75, 1.95];
+rect(s, 0.6, 2.05, 6.3, 0.36, NAVY, { flat: true, r: 0.04 });
+["Kind of work", "Agent", "Model"].forEach((h, j) => tb(s, h, { x: TX[j] + 0.12, y: 2.05, w: TW[j] - 0.12, h: 0.36, fontSize: 11.5, bold: true, color: LIGHT, valign: "middle" }));
+const rrows = [
+  ["Requirements", "requirements-analyst", "Sonnet"],
+  ["Design", "principal-architect", "Sonnet; Opus if large"],
+  ["Code change", "implementer", "Sonnet; Opus if large"],
+  ["Tests", "test-engineer", "Sonnet"],
+  ["Dependency check", "dependency-manager", "Haiku"],
+  ["Review", "code-reviewer, adversarial-critic", "Sonnet"],
+  ["Security", "security-reviewer", "Sonnet; Opus if large"],
+  ["Docs", "docs-engineer", "Haiku"],
+  ["Writing style", "journal-stylist", "Haiku"],
+  ["Anything else", "implementer", "Sonnet"],
 ];
-dec.forEach((d, i) => {
-  const x = 0.6 + i * 4.1, w = 3.85;
-  if (i < 2) hA(s, x + w, x + 4.1, 2.6);
-  rect(s, x, 1.75, w, 4.85, LIGHT, { border: LINE });
-  node(s, x + 0.25, 1.95, 1.3, 0.42, i === 1 ? NAVY : (i === 0 ? TEAL : NAVY), d[0], { fs: 13, flat: true });
+rrows.forEach((r, i) => {
+  const y = 2.45 + i * 0.37;
+  rect(s, 0.6, y, 6.3, 0.35, i % 2 ? LIGHT : PANEL, { flat: true, r: 0.03, border: i % 2 ? LINE : undefined });
+  r.forEach((c, j) => tb(s, c, { x: TX[j] + 0.12, y, w: TW[j] - 0.12, h: 0.35, fontSize: 11, color: INK, valign: "middle", bold: j === 0 }));
 });
-// mini visuals
-// plan: two waves
-tb(s, "Wave 1", { x: 0.85, y: 2.5, w: 1.0, h: 0.3, fontSize: 10.5, bold: true, color: TEAL });
-node(s, 0.85, 2.82, 1.0, 0.42, NAVYCARD, "fix", { fs: 10.5, color: CYAN, flat: true });
-node(s, 1.95, 2.82, 1.0, 0.42, NAVYCARD, "docs", { fs: 10.5, color: CYAN, flat: true });
-hA(s, 2.95, 3.25, 3.03);
-tb(s, "Wave 2", { x: 3.25, y: 2.5, w: 1.0, h: 0.3, fontSize: 10.5, bold: true, color: TEAL });
-node(s, 3.25, 2.82, 0.95, 0.42, NAVYCARD, "test", { fs: 10.5, color: CYAN, flat: true });
-// size: reach chain
-node(s, 4.95, 2.82, 0.95, 0.42, RED, "parse", { fs: 10.5, mono: true, flat: true });
-hA(s, 5.9, 6.2, 3.03);
-node(s, 6.2, 2.82, 1.05, 0.42, AMBER, "validate", { fs: 10, mono: true, flat: true });
-hA(s, 7.25, 7.55, 3.03);
-node(s, 7.55, 2.82, 0.9, 0.42, AMBER, "handle", { fs: 10, mono: true, flat: true });
-// route: scores
-[["Sonnet", "880", GREEN], ["Opus", "680", MUTE]].forEach((r, j) => {
-  const y = 2.5 + j * 0.5;
-  rect(s, 9.05, y, 3.2, 0.42, PANEL, { flat: true });
-  tb(s, "security-reviewer on " + r[0], { x: 9.15, y, w: 2.4, h: 0.42, fontSize: 10.5, color: INK, valign: "middle", bold: j === 0 });
-  tb(s, r[1], { x: 11.5, y, w: 0.7, h: 0.42, fontSize: 13, bold: true, color: r[2], valign: "middle", align: "center" });
+tb(s, "These rules live in cairn/router/policy.py. Change a rule, bump the version, and every decision records which version made it.",
+  { x: 0.6, y: 6.25, w: 6.3, h: 0.5, fontSize: 11, italic: true, color: SL, valign: "top" });
+// right: scoring
+tb(s, "How each candidate is scored", { x: 7.2, y: 1.62, w: 5.5, h: 0.38, fontSize: 15, bold: true, color: INK });
+node(s, 7.2, 2.05, 5.5, 0.5, NAVY, "score = fit − cost penalty + track record", { fs: 14, color: CYAN });
+tb(s, [
+  { text: "Fit: ", options: { bold: true, color: INK } },
+  { text: "1000 when the agent is registered for exactly this work, 600 for the same area.", options: { color: SL, breakLine: true } },
+  { text: "Cost penalty: ", options: { bold: true, color: INK } },
+  { text: "larger when a big model takes a small task, from the table below.", options: { color: SL, breakLine: true } },
+  { text: "Track record: ", options: { bold: true, color: INK } },
+  { text: "up to 100 points from memory of past passes.", options: { color: SL } },
+], { x: 7.2, y: 2.68, w: 5.5, h: 1.15, fontSize: 11.5, valign: "top", paraSpaceAfter: 3 });
+rect(s, 7.2, 3.9, 5.5, 0.34, NAVY, { flat: true, r: 0.04 });
+tb(s, "Cost penalty", { x: 7.3, y: 3.9, w: 1.05, h: 0.34, fontSize: 10.5, bold: true, color: LIGHT, valign: "middle" });
+["Trivial", "Small", "Moderate", "Large"].forEach((z, j) => tb(s, z, { x: 8.3 + j * 1.1, y: 3.9, w: 1.1, h: 0.34, fontSize: 11, bold: true, color: LIGHT, valign: "middle", align: "center" }));
+[["Haiku", [0, 0, 80, 200]], ["Sonnet", [120, 60, 0, 40]], ["Opus", [320, 220, 80, 0]]].forEach(([m, v], i) => {
+  const y = 4.26 + i * 0.34;
+  rect(s, 7.2, y, 5.5, 0.32, i % 2 ? LIGHT : PANEL, { flat: true, r: 0.03, border: i % 2 ? LINE : undefined });
+  tb(s, m, { x: 7.32, y, w: 1.0, h: 0.32, fontSize: 11, bold: true, color: INK, valign: "middle" });
+  v.forEach((n, j) => {
+    const hl = j === 0 && m !== "Haiku";
+    tb(s, String(n), { x: 8.3 + j * 1.1, y, w: 1.1, h: 0.32, fontSize: 11, color: hl ? TEAL : INK, bold: hl, valign: "middle", align: "center" });
+  });
 });
-dec.forEach((d, i) => {
-  const x = 0.6 + i * 4.1, w = 3.85;
-  tb(s, d[1], { x: x + 0.25, y: 3.55, w: 3.4, h: 1.45, fontSize: 12.5, color: SL, valign: "top" });
-  code(s, x + 0.2, 5.1, w - 0.4, 1.35, d[2], 10);
-});
-s.addNotes("These three steps decide what happens before any code is written. Planning turns a task into subtasks in parallel waves, and a cached plan means the same task on the same code is not re-planned. Sizing uses the real call graph instead of a guess. Routing scores each option with a versioned table; in this real example Sonnet wins because Opus costs more than a small task needs. The same inputs under the same policy always route the same way. Next, how the result is checked and when the system is allowed to act.");
+rect(s, 7.2, 5.4, 5.5, 0.78, "E3F6F3", { flat: true, border: TEAL });
+tb(s, [
+  { text: "Example, a very small security check: ", options: { bold: true, color: INK } },
+  { text: "Sonnet scores 1000 − 120 = 880 and Opus scores 1000 − 320 = 680. Sonnet wins by 200, and that margin is recorded.", options: { color: INK } },
+], { x: 7.38, y: 5.4, w: 5.2, h: 0.78, fontSize: 11.5, valign: "middle" });
+tb(s, "An agent without a required permission is ruled out. Untrusted input costs an agent in autonomous mode 500 points.",
+  { x: 7.2, y: 6.25, w: 5.5, h: 0.5, fontSize: 11, italic: true, color: SL, valign: "top" });
+s.addNotes("SAY\nThis slide explains every routing number in the deck. The left table is the real default policy. When a rule offers two models, each gets a score from the formula on the right. In the example, Opus carries a 320-point penalty on a very small task, so Sonnet wins by 200. On a large task the penalties reverse and Opus wins.\n\nLIKELY QUESTIONS\n\nQ: Why not let a model or a learned router choose?\nA: Recent benchmarks show learned routers barely beat the best single model on quality and mostly save cost, and their choices cannot be reproduced or explained. A table can, and changes to it are reviewed like code.\n\nQ: How do we add our own agent or model?\nA: Describe the agent in capabilities.yaml, add or edit its rule in policy.py with the models it may use, and bump the version.\n\nQ: What happens if no candidate qualifies?\nA: Routing stops with an error that lists each candidate and why it was ruled out, rather than quietly picking something.\n\nQ: What is the margin used for?\nA: It is the gap between the top two scores. A margin under 150 is flagged for a person to review. It is an escalation signal, not a probability.");
 
 // ============ 7. CHECK AND ACT ============
-s = p.addSlide(); header(s, 7, "Check and act", "Checkers approve the work, and rules limit what runs alone");
+s = p.addSlide(); header(s, 8, "Check and act", "Checkers approve the work, and rules limit what runs alone");
 // left: gate
 tb(s, "Verification gate", { x: 0.6, y: 1.65, w: 5.8, h: 0.4, fontSize: 16, bold: true, color: INK });
 const GM = [2.45, 3.15, 3.85];
@@ -253,10 +298,10 @@ au.forEach((a, i) => {
 tb(s, "The four high-risk actions are never automatic and are refused outright on untrusted input. The operator sets the mode for each environment.",
   { x: 6.9, y: 4.65, w: 5.8, h: 0.65, fontSize: 12.5, color: SL, valign: "top" });
 code(s, 6.9, 5.4, 5.8, 1.2, "CVEHandler(..., tier=AutonomyTier.REVIEW)\n# READ_ONLY, REVIEW, or AUTONOMOUS, set per environment", 10);
-s.addNotes("These two mechanisms replace self-grading and unchecked autonomy. On the left, the gate needs agreement from different kinds of checker, because three reviewers built on the same model are really one opinion. On the right, rows are checked top to bottom and the first match wins. A draft branch or pull request is reversible, so autonomous mode may create one; a merge always waits for a person. Next, how every one of these decisions is recorded and explained.");
+s.addNotes("SAY\nThese two mechanisms replace self-grading and unchecked autonomy. The gate needs agreement from different kinds of checker, and the autonomy rows are read top to bottom with the first match winning.\n\nLIKELY QUESTIONS\n\nQ: What counts as a different kind of checker?\nA: Each checker declares a family, such as a model vendor, CI, or a scanner. When more than one family is present, passes must come from at least two, so several reviewers built on the same model cannot approve on their own.\n\nQ: What does escalate do in practice?\nA: The run stops before any branch or pull request is created, and a Jira comment explains why so a person can decide.\n\nQ: How is the autonomy mode set, and can the agent change it?\nA: The operator passes READ_ONLY, REVIEW, or AUTONOMOUS for each handler or environment, and the agent has no way to change it. Unknown or renamed actions count as high risk, so squash_merge is treated like merge.\n\nQ: Can we stop a run that is already going?\nA: The kill switch blocks any new dispatch immediately. In production you also revoke the run's credentials, which stops work already in progress.");
 
 // ============ 8. TRACK AND EXPLAIN ============
-s = p.addSlide(); header(s, 8, "Track and explain", "Every decision is recorded and can be explained");
+s = p.addSlide(); header(s, 9, "Track and explain", "Every decision is recorded and can be explained");
 const props = [["Signed and append-only", "Changing or removing an entry breaks verification."],
   ["Searchable", "Query by run, subtask, node, or trace."],
   ["Erasable per entry", "Deleting a key removes sensitive content; the chain still verifies."]];
@@ -276,10 +321,10 @@ tb(s, "REAL OUTPUT OF cairn explain FOR THE ROUTING EXAMPLE", { x: 0.8, y: 3.9, 
 tb(s, "ROUTE:security-reviewer: security-reviewer:claude-sonnet-5\n  (claude-sonnet-5, effort high).\nRule r-security@policy-2026.09.1, 2 candidate(s) weighed.\nScore 880/1000 (cost_penalty 120, skill_match 1000, ...).\nDecisive: skill_match, cost_penalty. Removing any one\n  of these would change the winner.\nMargin 200 over the runner-up.\nRunner-up security-reviewer:claude-opus-4-8: lower score\n  (680 < 880).",
   { x: 0.8, y: 4.2, w: 7.65, h: 2.05, fontSize: 10, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.05 });
 code(s, 8.85, 3.8, 3.85, 2.5, '$ cairn verify-ledger cairn.db\n$ cairn explain cairn.db <id>\n\nstack.ledger.query(\n    subtask_id="s1")\nstack.ledger.shred(decision_id)', 10);
-s.addNotes("This is how work is tracked and audited. From a Jira ticket you can follow the id to the trace, the branch, and every decision, and back again. The explanation on the left is unedited output from the same routing decision as the previous slides; it is built from the recorded numbers by a template, not written by a second model, so it cannot drift from the decision. Traces follow the OpenTelemetry convention and can be sent to the team's existing collector. Next, what Cairn writes to Jira and GitHub.");
+s.addNotes("SAY\nThis is how work is tracked and audited. From a Jira ticket you can follow the correlation id to the trace, the branch, and every decision, and back. The explanation is unedited output built from the recorded numbers by a template, so it cannot drift from the decision.\n\nLIKELY QUESTIONS\n\nQ: What exactly is signed?\nA: Each entry carries a SHA-256 hash chained to the previous entry and an Ed25519 signature. verify-ledger recomputes every link and checks each signature.\n\nQ: Could someone with database access rewrite history?\nA: They could recompute the hashes but could not forge the signatures without the private key. That is why the key must live outside the database, and why we recommend storing the latest hash somewhere separate.\n\nQ: How can an append-only record support deletion?\nA: Sensitive content is encrypted with its own key per entry. Deleting that key makes the content unreadable. The chain records a keyed hash of the content rather than the content itself, so it still verifies and the deleted data cannot be guessed from the hash.\n\nQ: Where do traces go?\nA: They are kept in memory and can be written out as NDJSON. An OpenTelemetry exporter is included for sending them to the team's collector; connecting it in default_stack is a one-line change that has not been made yet.");
 
 // ============ 9. JIRA AND GITHUB ============
-s = p.addSlide(); header(s, 9, "Jira and GitHub", "What each outcome writes back");
+s = p.addSlide(); header(s, 10, "Jira and GitHub", "What each outcome writes back");
 const COLX = [2.3, 4.95, 7.6, 10.25], COLW = 2.45;
 [["Fix ready", GREEN], ["Needs a person", AMBER], ["SLO breached", RED], ["Nothing to fix", NAVY]].forEach((h, i) =>
   node(s, COLX[i], 1.75, COLW, 0.48, h[1], h[0], { fs: 13, flat: true }));
@@ -300,10 +345,10 @@ tb(s, "Creates nothing. Only a ready fix touches the repository, and a person al
 code(s, 0.6, 5.1, 8.0, 1.5, 'gh = GitHubApp(token, transport=github_urllib_transport,\n               security_mode=True)\njira = JiraCloud("https://acme.atlassian.net", email, api_token,\n                 transport=jira_urllib_transport)', 10);
 tb(s, "Security mode refuses any pull request that is not a draft. Every write carries an idempotency key, so a retried event never posts twice or opens a second pull request.",
   { x: 8.85, y: 5.1, w: 3.85, h: 1.5, fontSize: 12.5, color: SL, valign: "middle" });
-s.addNotes("This is the integration the team will touch most. Read across a column to see everything that happens for one outcome. The GitHub row makes the key point: only a ready fix creates anything in the repository, and it is always a draft. Both clients take your own token, and ticket keys and repository names are encoded before they reach the API. Next, two complete workflows that use all of this without anyone prompting them.");
+s.addNotes("SAY\nThis is the integration the team will touch most. Read down a column to see everything that happens for one outcome. The key point is the GitHub row: only a ready fix creates anything in the repository, and it is always a draft.\n\nLIKELY QUESTIONS\n\nQ: What permissions do the tokens need?\nA: GitHub needs to read issues and security alerts, create branches, open pull requests, comment, and label. Jira needs to read issues, comment, create subtasks, and add links. Neither needs merge or admin rights, and we recommend not granting them.\n\nQ: Does it move tickets between statuses?\nA: The Jira client supports transitions, but the two shipped workflows do not change status today. They comment, link pull requests, and open incident subtasks. Adding a transition is a single call.\n\nQ: What prevents duplicate pull requests or comments?\nA: Each write runs in the journal under an idempotency key built from the event, such as the advisory, repository, and base commit, or the check and date. A retried event returns the first result.\n\nQ: Which versions of Jira and GitHub are supported?\nA: GitHub's REST API, including GitHub Enterprise through its base URL, and Jira Cloud's REST v3 API. Jira Data Center would need a small adapter.");
 
 // ============ 10. IN PRACTICE ============
-s = p.addSlide(); header(s, 10, "In practice", "Two workflows that run on their own");
+s = p.addSlide(); header(s, 11, "In practice", "Two workflows that run on their own");
 tb(s, "A new vulnerability becomes a draft fix", { x: 0.6, y: 1.65, w: 5.9, h: 0.4, fontSize: 15, bold: true, color: INK });
 const cv = [
   ["A webhook delivers the advisory.", "Trigger bus", NAVY], ["The text is quarantined.", "Security layer", NAVY],
@@ -331,14 +376,14 @@ node(s, 9.95, 3.55, 2.75, 0.6, RED, "Breached: open one incident", { fs: 11.5 })
 tb(s, "Every result is recorded. A check that runs twice on the same day opens no second incident, and a malformed event is logged as a rejection.",
   { x: 6.85, y: 4.35, w: 5.85, h: 0.85, fontSize: 12.5, color: SL, valign: "top" });
 code(s, 6.85, 5.3, 5.85, 1.3, "sre = SREHandler(jira=jira, ledger=stack.ledger,\n    provenance=stack.provenance, router=stack.router,\n    probe=my_probe)", 9.5);
-s.addNotes("Both workflows run without anyone prompting them. On the left, each step names the component that handles it, and step four is where your own model plugs in through the function you pass as make_patch. The run may open a branch and a draft by itself, but the merge stays with a person. On the right, the probe is your own read-only check, such as a metrics query, and the handler is registered on the trigger bus exactly as shown on the start-a-run slide. Next, what you can trust and where the project stands.");
+s.addNotes("SAY\nBoth workflows run without anyone prompting them, and each step on the left names the component that handles it. Step four is where your own model plugs in. The run can open a branch and a draft by itself because both are reversible, while the merge stays with a person.\n\nLIKELY QUESTIONS\n\nQ: What does my_writer have to return?\nA: A dictionary describing the patch: the package, the new version, the fixed version, a diff summary, and whether the tests passed and the scan came back clean. The checkers read those fields. The built-in default is a stub so the flow runs offline.\n\nQ: What does my_probe have to return?\nA: A dictionary with healthy set to true or false, the metric name, and a short detail string, for example from a metrics query. It must be read-only.\n\nQ: What if the advisory does not affect our code?\nA: The run records a no-action decision and comments on the ticket that the code is not affected. No branch or pull request is created.\n\nQ: How do we try this without touching real systems?\nA: Use StubGitHub and StubJira, which record every call in memory, or run cairn demo cve. The test suite works the same way.");
 
 // ============ 11. TRUST AND STATUS ============
-s = p.addSlide(); header(s, 11, "Trust and status", "What protects you, what we do not claim, and what is next");
+s = p.addSlide(); header(s, 12, "Trust and status", "What protects you, what we do not claim, and what is next");
 tb(s, "Security controls", { x: 0.6, y: 1.65, w: 5.8, h: 0.4, fontSize: 16, bold: true, color: INK });
 const ctl = [["Quarantine", "Outside text is checked for injection before a model reads it."],
   ["Least privilege", "The router never sends an agent work outside its scope."],
-  ["Hard limits", "Each run has ceilings on cost, steps, and time, plus a kill switch."],
+  ["Hard limits", "Each run can be capped on cost, steps, and time, and a kill switch blocks new work."],
   ["Validated identifiers", "Ticket keys and repository names are checked and encoded."],
   ["Signed audit trail", "Any change to the record can be detected."],
   ["Right to erasure", "Personal data can be deleted while the chain still verifies."]];
@@ -362,17 +407,17 @@ rect(s, 6.9, 4.65, 5.8, 1.67, NAVY, { flat: true });
 tb(s, "Next", { x: 7.15, y: 4.78, w: 5, h: 0.35, fontSize: 14, bold: true, color: CYAN });
 tb(s, "An executor that runs planned waves through your model, a live run against a sandbox GitHub and Jira, stronger agent isolation, and a benchmark evaluation.",
   { x: 7.15, y: 5.15, w: 5.35, h: 1.05, fontSize: 12.5, color: SOFT, valign: "top" });
-s.addNotes("Close the technical part on trust. The controls on the left are built and were confirmed by two independent security reviews. Say the limits on the right plainly before anyone asks, because that is what earns a technical room's trust. Be specific about status: every component shown today is built and tested, and the main missing piece is an executor that runs planned waves through your model; today the two workflows take your writer as a function. Then open the floor.");
+s.addNotes("SAY\nClose the technical part on trust. State the limits on the right before anyone asks, because that is what earns a technical room's confidence. Be precise about status: every component shown is built and tested, and the main missing piece is an executor that runs planned waves through your model.\n\nLIKELY QUESTIONS\n\nQ: Has it been independently reviewed?\nA: Yes. Three security review passes and two code reviews ran against it. Every finding was fixed and covered by a regression test, including a weakness in how deleted data was hashed and an autonomy check that let unknown actions through.\n\nQ: How does it handle prompt injection?\nA: Detection plus containment. Quarantine flags known patterns, and a flagged advisory goes to a person. More importantly, decisions use validated structured fields, untrusted input makes autonomy stricter, and irreversible actions always need a person, so a missed injection still cannot merge anything.\n\nQ: What is not built yet?\nA: An executor that runs planned waves through a model, a live run against real GitHub and Jira, microVM isolation for agents, a persistent signing key, and benchmark results. Each has an interface waiting for it.\n\nQ: How is it tested?\nA: 164 automated tests that run in under a second, plus two live provider tests that run only when keys are present. One test also enforces the project's own writing-style rules on its documentation.");
 
 // ============ 12. QUESTIONS ============
-s = p.addSlide(); header(s, 12, "Questions", "Answers to what usually comes up", true);
+s = p.addSlide(); header(s, 13, "Questions", "Answers to what usually comes up", true);
 const qa = [
   ["Where does our model plug in?", "In the writer function you pass to a workflow. It calls Anthropic, OpenAI, or Bedrock through one interface with your key."],
   ["Does it ever merge code?", "No. It opens a draft, and a person merges. Merging is never an automatic action."],
   ["How do we audit a run?", "Query the signed ledger by run, subtask, or trace, or run cairn explain on any decision."],
   ["What if a ticket is malicious?", "The text is quarantined, an injection attempt goes to a person, and decisions use validated fields."],
-  ["Can a run overspend?", "No. Each run has ceilings on cost, steps, and time, and a kill switch stops it at once."],
-  ["How do we change routing?", "Edit the versioned policy table and bump its version. Every decision records which version made it."],
+  ["Can a run overspend?", "Not once you set a budget. A run that crosses its cost, step, or time cap stops, and a kill switch blocks new runs at once."],
+  ["How do we change routing?", "Edit the routing rules in cairn/router/policy.py and bump the version. Every decision records which version made it."],
 ];
 qa.forEach((c, i) => {
   const x = 0.6 + (i % 2) * 6.15, y = 1.75 + Math.floor(i / 2) * 1.62;
@@ -380,6 +425,6 @@ qa.forEach((c, i) => {
   tb(s, c[0], { x: x + 0.3, y: y + 0.15, w: 5.4, h: 0.42, fontSize: 15, bold: true, color: CYAN });
   tb(s, c[1], { x: x + 0.3, y: y + 0.58, w: 5.4, h: 0.75, fontSize: 13, color: "D4DEE6", valign: "top" });
 });
-s.addNotes("Invite questions and let these six back you up. The first one comes up most in buy-in conversations, so lead with it if the room is quiet. For anything deeper, offer to run cairn demo cve live and then cairn explain on one of its decisions, which shows the whole system in about a minute.");
+s.addNotes("SAY\nInvite questions and let the six cards back you up. If the room is quiet, start with where the model plugs in. For a live look, run cairn demo cve and then cairn explain on one of its decisions.\n\nLIKELY QUESTIONS\n\nQ: What would it cost to run?\nA: Cairn is our own code, so the cost is model usage. Routing prefers the smallest model that fits the work, and each run can be given a cost ceiling.\n\nQ: Can it run without internet access?\nA: Everything except model calls and the GitHub and Jira APIs. With the stub provider and stub clients, the full demo runs offline.\n\nQ: Can we use a model we host ourselves?\nA: Yes, by adding an adapter that implements the provider interface's complete method. Anthropic, OpenAI, and Bedrock adapters are included.\n\nQ: What should we do first?\nA: Install it, run cairn demo cve, then point default_stack at your agents directory and add your agents to capabilities.yaml.");
 
 p.writeFile({ fileName: "/Users/josesantiagoechevarria/Agent/cairn/Cairn-Technical-Overview-v2.pptx" }).then((f) => console.log("WROTE", f));
