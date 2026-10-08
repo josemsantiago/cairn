@@ -56,6 +56,19 @@ class Policy:
         return best or self.fallback
 
 
+# The planner names work by what it is (bug-fixing, testing); the policy names it
+# by who does it. This one table joins the two vocabularies.
+PLANNER_DOMAINS = {
+    "bug-fixing": "code", "feature-implementation": "code", "refactoring": "code",
+    "performance-optimization": "code", "dependency-migration": "code",
+    "testing": "tests", "documentation": "docs",
+}
+
+
+def policy_domain(planner_domain: str) -> str:
+    return PLANNER_DOMAINS.get(planner_domain, planner_domain)
+
+
 def default_policy() -> Policy:
     """A small, honest starting table mapping the leerie domains to the bench.
 

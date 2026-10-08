@@ -221,10 +221,10 @@ tb(s, "The model works only in the two teal steps, and its output is captured so
 s.addNotes("This is the whole system on one slide, and the rest of part three zooms into each box in this order. Trace the top row left to right, then point at the dark bar: every step writes there, which is why a run can be audited and recovered. Next, how a run gets started in the first place.");
 
 // ===================== 9. STARTING A RUN =====================
-s = p.addSlide(); header(s, 3, "A run can start from the terminal, from code, or from an event");
+s = p.addSlide(); header(s, 3, "Most runs start in Claude Code; unattended ones start from an event");
 const modes = [
-  ["Command line", "For a demo, a one-off task, or checking a ledger.", "$ cairn demo cve\n$ cairn verify-ledger run.db\n$ cairn explain run.db <id>"],
-  ["From your code", "For wiring Cairn into an existing service.", "stack = default_stack(db)\nrec = stack.router.route(req)\nstack.ledger.verify_chain()"],
+  ["From Claude Code", "Type /cairn and the task; Claude Code runs Cairn.", "> /cairn <task>\n$ cairn plan \"<task>\"\n$ cairn run \"<task>\""],
+  ["Each subtask", "Runs as its own Claude Code session with only its allowed tools.", "claude -p --model sonnet\n --permission-mode dontAsk\n --tools Read,Edit,Write"],
   ["From an event", "For unattended work driven by a schedule or a webhook.", "bus = TriggerBus(runner, ledger)\nbus.register(trigger)\nbus.dispatch(event)"],
 ];
 const ENG_Y = 5.15;
@@ -239,13 +239,13 @@ modes.forEach((m, i) => {
   rect(s, x + 0.3, 3.25, 3.25, 1.15, NAVY2, { flat: true, r: 0.05 });
   tb(s, m[2], { x: x + 0.45, y: 3.25, w: 3.05, h: 1.15, fontSize: 11, color: CYAN, fontFace: MONO, valign: "middle", lineSpacingMultiple: 1.15 });
 });
-node(s, 0.6, ENG_Y, 12.05, 0.9, NAVY, "All three call the same engine: plan, route, verify, act, and record.", { fs: 15 });
+node(s, 0.6, ENG_Y, 12.05, 0.9, NAVY, "Every run goes through the same engine: plan, route, verify, act, and record.", { fs: 15 });
 tb(s, "The event path is how Cairn runs unattended. If an event is delivered twice, the second delivery replays the recorded result instead of acting again.",
   { x: 0.6, y: 6.3, w: 12.05, h: 0.6, fontSize: 13, color: SL });
-s.addNotes("The point here is that there is one engine with three doors. The command line is for demos and inspection, the library is for integration, and the event path is what powers the unattended workflows in part four. Next, what that engine does once it has a task.");
+s.addNotes("The team works in Claude Code, so that is the main door: type /cairn with the task, review the plan, and let Cairn run it. Each subtask runs as its own headless Claude Code session with only the tools Cairn grants, and nothing is committed without a person. The event path is the same engine running unattended, which powers the workflows in part four. Next, what that engine does once it has a task.");
 
 // ===================== 10. TASK WORKFLOW =====================
-s = p.addSlide(); header(s, 3, "A task becomes subtasks that run in parallel waves");
+s = p.addSlide(); header(s, 3, "A task becomes subtasks that run in ordered waves");
 const PCX = 0.6, PCW = 1.5, CX0 = 2.4, CW = 10.3;
 // phase column
 const phases = [["Plan", 1.75, 0.8], ["Execute", 3.575, 0.8], ["Deliver", 5.42, 0.8]];
@@ -263,24 +263,24 @@ planRow.forEach((r, i) => {
 rect(s, CX0, 2.95, CW, 2.05, PANEL, { flat: true });
 rect(s, 2.65, 3.2, 4.0, 1.55, LIGHT, { border: LINE, flat: true });
 tb(s, "Wave 1", { x: 2.8, y: 3.25, w: 2, h: 0.35, fontSize: 12, bold: true, color: TEAL });
-node(s, 2.85, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\nintegrate", { fs: 11.5, color: CYAN });
-node(s, 4.75, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\nintegrate", { fs: 11.5, color: CYAN });
+node(s, 2.85, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\ncheck", { fs: 11.5, color: CYAN });
+node(s, 4.75, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\ncheck", { fs: 11.5, color: CYAN });
 hA(s, 6.65, 7.05, 4.1);
 rect(s, 7.05, 3.2, 2.2, 1.55, LIGHT, { border: LINE, flat: true });
 tb(s, "Wave 2", { x: 7.2, y: 3.25, w: 2, h: 0.35, fontSize: 12, bold: true, color: TEAL });
-node(s, 7.3, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\nintegrate", { fs: 11.5, color: CYAN });
-tb(s, "Subtasks in the same wave run in parallel. A wave starts once the wave it depends on has finished.",
+node(s, 7.3, 3.68, 1.7, 0.85, NAVYCARD, "Route, write,\ncheck", { fs: 11.5, color: CYAN });
+tb(s, "Subtasks that only read run side by side; subtasks that edit take turns in the same checkout. A wave starts once the one before it has passed.",
   { x: 9.55, y: 3.2, w: 2.95, h: 1.55, fontSize: 13, color: SL, valign: "middle" });
 // deliver row
-node(s, CX0, 5.42, 2.9, 0.8, GREEN, "Validate the\ncombined result", { fs: 13 });
+node(s, CX0, 5.42, 2.9, 0.8, GREEN, "Tests and a\nreviewer check it", { fs: 13 });
 hA(s, CX0 + 2.9, 5.7, 5.82);
-node(s, 5.7, 5.42, 2.9, 0.8, BLUE, "Open a draft\npull request", { fs: 13 });
+node(s, 5.7, 5.42, 2.9, 0.8, AMBER, "A person reviews\nand commits", { fs: 13 });
 rect(s, 9.0, 5.42, 3.7, 0.8, LIGHT, { border: LINE });
-tb(s, "If validation fails, the run revises the plan or asks a person. It never merges by itself.",
+tb(s, "If a check fails, the run stops before the next wave and asks a person. It never commits by itself.",
   { x: 9.2, y: 5.42, w: 3.35, h: 0.8, fontSize: 12, color: INK, valign: "middle" });
 tb(s, "A finished plan is cached. The same task on the same code replays that plan instead of planning again.",
   { x: CX0, y: 6.45, w: CW, h: 0.4, fontSize: 12, italic: true, color: SL });
-s.addNotes("This answers the most common question: what happens when I give it a task. Walk the plan row once. Then stop on the execution box, because the waves are where the speed comes from: independent subtasks run side by side. Finish on the deliver row and stress that the end state is a draft for a person to review. Next, how it decides how big each subtask is.");
+s.addNotes("This answers the most common question: what happens when I give it a task. Walk the plan row once. Then stop on the execution box, because the waves are where the speed comes from: independent subtasks that only read run side by side. Finish on the deliver row and stress that the end state is a change for a person to review. Next, how it decides how big each subtask is.");
 
 // ===================== 11. CODE GRAPH =====================
 s = p.addSlide(); header(s, 3, "A code graph measures how far a change reaches");
@@ -579,7 +579,7 @@ s.addNotes("Bring this up before anyone forces you to. Stating the limits plainl
 
 // ===================== 23. STATUS =====================
 s = p.addSlide(); header(s, 5, "Where the project stands today");
-[["164", "automated tests passing", TEAL], ["18", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["176", "automated tests passing", TEAL], ["18", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 0.6 + i * 4.1;
   rect(s, x, 1.85, 3.85, 1.75, PANEL);
   tb(s, st[0], { x: x + 0.3, y: 1.98, w: 3.3, h: 0.95, fontSize: 50, bold: true, color: st[2] });
@@ -587,7 +587,7 @@ s = p.addSlide(); header(s, 5, "Where the project stands today");
 });
 rect(s, 0.6, 3.9, 5.95, 1.95, LIGHT, { border: LINE });
 tb(s, "Working today", { x: 0.9, y: 4.05, w: 5, h: 0.45, fontSize: 16, bold: true, color: GREEN });
-tb(s, "Every feature in this deck runs end to end, including both workflows. Anthropic, OpenAI, and AWS Bedrock are supported through one interface with your own key.",
+tb(s, "Every feature in this deck runs end to end, including both workflows and runs started from Claude Code, which were checked live on a small repository.",
   { x: 0.9, y: 4.55, w: 5.45, h: 1.2, fontSize: 13.5, color: INK, valign: "top" });
 rect(s, 6.75, 3.9, 5.95, 1.95, NAVY);
 tb(s, "Next steps, all infrastructure", { x: 7.05, y: 4.05, w: 5.4, h: 0.45, fontSize: 16, bold: true, color: CYAN });

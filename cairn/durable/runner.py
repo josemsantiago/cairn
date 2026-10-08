@@ -53,6 +53,11 @@ class DurableRunner:
     def close(self) -> None:
         self._db.close()
 
+    def get(self, key: str) -> Any:
+        """The recorded result for `key`, or None if that step has not run."""
+        recorded = self._lookup(key)
+        return None if recorded is None else json.loads(recorded)
+
     def step(self, key: str, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         """Run fn under `key`, or replay its recorded result.
 

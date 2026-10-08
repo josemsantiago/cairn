@@ -38,12 +38,15 @@ def default_stack(
     db_path: str = ":memory:",
     agents_dir: str = "~/.claude/agents",
     sign: bool = True,
+    signing_key: Ed25519PrivateKey | None = None,
 ) -> Stack:
     # Sign by default. A bare hash chain catches naive edits and deletions but
     # not a full recompute by someone with DB write access; the signature closes
     # that, provided the verifier holds the public key and the head is anchored
     # somewhere the writer can't reach.
-    signing_key = Ed25519PrivateKey.generate() if sign else None
+    # Pass a persistent key when several processes write one ledger.
+    if signing_key is None and sign:
+        signing_key = Ed25519PrivateKey.generate()
     ledger = Ledger(db_path, signing_key=signing_key)
     prov = ProvenanceGraph(db_path)
     tracer = Tracer()

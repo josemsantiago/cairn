@@ -75,11 +75,43 @@ injection red-team meters).
 
 Phases 0–3 of the roadmap are implemented and tested (the spine, the CVE and SRE
 triggers with guardrails, the code knowledge graph and planner, and memory +
-observability). What remains is infrastructure and evidence, not core design: a real
+observability), plus `cairn run`, which executes planned waves through headless Claude
+Code sessions and was checked live on a small repository. What remains is infrastructure and evidence, not core design: a real
 sandbox GitHub/Jira run, the microVM/egress/secrets hardening, swapping the journaled
 runner for Temporal and SQLite for a graph DB (both behind ports), and evaluation
 against SWE-bench Pro. See `docs/ROADMAP.md` for status, `docs/DECISIONS.md` for the
 rationale, and `docs/RESEARCH.md` for the cited basis.
+
+## Using Cairn from Claude Code
+
+```bash
+pip install -e .
+cairn install-skill            # writes .claude/skills/cairn/SKILL.md; --user for every project
+```
+
+In Claude Code, type `/cairn fix the login bug, update docs, write a test`. The skill
+has Claude Code run:
+
+```bash
+cairn plan "<task>" --json                          # waves, agent and model per subtask; launches nothing
+cairn run "<task>" --test-cmd "pytest -q" --json    # plan, route, launch, check, record
+cairn show [run-id]                                  # the run's decisions in order
+cairn explain <decision-id>                          # why one decision was made
+cairn run --resume <run-id>                          # continue a stopped run from its journal
+```
+
+`cairn run` launches each subtask as a headless session, `claude -p`, with the routed
+model, the agent's instructions appended to the system prompt, and `--permission-mode
+dontAsk`. Tools come from the agent's permission scope: read and edit tools, plus the one
+test command for agents that edit. A session cannot commit, push, or open a pull
+request, and each one is capped at its share of `--budget-usd`. Each result is checked
+by the test command and by a separate read-only reviewer session; the gate needs both,
+so without `--test-cmd` every result waits for a person. A failed wave stops the run.
+Changes stay in the working tree for you to review and commit.
+
+State lives in `.cairn/` in the repository, which is ignored by git: `cairn.db` (ledger,
+journal, plan cache, memory), `signing.key` (mode 0600) and `signing.pub`. Creating
+`.cairn/STOP` stops a run before its next session.
 
 ## Running the tests
 
