@@ -309,27 +309,36 @@ code(s, 6.9, 5.4, 5.8, 1.2, "REVIEW      default; reversible steps after the che
 s.addNotes("SAY\nThe gate decides whether work is good enough; the autonomy rules decide what may happen next without a person. Because the gate already needs your tests and an independent reviewer to agree, reversible steps that deliver checked work, such as a branch and a draft pull request, run on their own. Irreversible steps still wait for a person.\n\nLIKELY QUESTIONS\n\nQ: What counts as a different kind of checker?\nA: Each checker declares a family, such as CI, a model reviewer, or a scanner. When more than one family is present, passes must come from at least two, so a reviewer cannot approve work on its own.\n\nQ: Why can a branch and a draft PR happen without a person?\nA: By then the tests and an independent reviewer have passed the work, the pull request is a draft that cannot merge itself, and every step is in the signed ledger. A branch or a draft is cheap to undo; a merge or a deploy is not, so those still need a person.\n\nQ: What does escalate do in practice?\nA: The run stops before anything is created and says why, in Claude Code or as a Jira comment, so a person can decide.\n\nQ: What are the modes for?\nA: REVIEW is the default. AUTONOMOUS also allows reversible steps before the gate, such as a status comment. READ_ONLY allows no changes at all, for environments where agents should only look. The operator sets the mode, and the agent cannot change it.\n\nQ: Why retry a rejected subtask only once?\nA: One retry with the reviewer's reasons fixes most near misses. More attempts cost more and tend to repeat the same mistake, so a second reject goes to a person. A failing test command is never simply rerun, so flaky tests stay visible.");
 
 // ============ 8. TRACK AND EXPLAIN ============
-s = p.addSlide(); header(s, 9, "Track and explain", "Every decision is recorded and can be explained");
-const props = [["Signed and append-only", "Changing or removing an entry breaks verification."],
-  ["Searchable", "Query by run, subtask, node, or trace."],
-  ["Erasable per entry", "Deleting a key removes sensitive content; the chain still verifies."]];
-props.forEach((pr, i) => {
-  const x = 0.6 + i * 4.1;
-  rect(s, x, 1.7, 3.85, 0.95, PANEL, { flat: true });
-  tb(s, pr[0], { x: x + 0.22, y: 1.76, w: 3.45, h: 0.38, fontSize: 14, bold: true, color: INK, valign: "middle" });
-  tb(s, pr[1], { x: x + 0.22, y: 2.14, w: 3.5, h: 0.45, fontSize: 11.5, color: SL, valign: "top" });
+s = p.addSlide(); header(s, 9, "Explain", "Every decision is stored and can be read back in plain words");
+const EF = [["A decision is made", "By the router, the gate, the planner, or the delivery step, before the action it allows."],
+  ["One signed row is saved", "In .cairn/cairn.db, table decisions, chained to the row before it and signed."],
+  ["cairn explain reads it", "It fills a fixed template from the stored numbers. No model is involved."],
+  ["Plain sentences come out", "The same row always gives the same text, so it cannot drift from the decision."]];
+EF.forEach(([t, c], i) => {
+  const x = 0.6 + i * 3.15;
+  if (i < EF.length - 1) hA(s, x + 2.75, x + 3.15, 2.0);
+  node(s, x, 1.7, 2.75, 0.6, NAVY, t, { fs: 13, flat: true });
+  tb(s, c, { x, y: 2.38, w: 2.75, h: 0.6, fontSize: 10.5, color: SL, align: "center", valign: "top" });
 });
-tb(s, "One correlation id links", { x: 0.6, y: 2.95, w: 2.4, h: 0.55, fontSize: 13, bold: true, color: INK, valign: "middle" });
-const chain = ["trigger", "trace", "Jira ticket", "branch and PR", "decisions"];
-const CHX0 = 3.0, CHW = 1.75, CHST = 1.95;
-hA(s, CHX0 + CHW / 2, CHX0 + 4 * CHST + CHW / 2, 3.225, { plain: true, color: TEAL, width: 2.5 });
-chain.forEach((c, i) => node(s, CHX0 + i * CHST, 2.95, CHW, 0.55, NAVY, c, { fs: 12, color: CYAN, flat: true }));
-rect(s, 0.6, 3.8, 8.0, 2.5, NAVY2, { flat: true, r: 0.05 });
-tb(s, "REAL OUTPUT OF cairn explain FOR THE ROUTING EXAMPLE", { x: 0.8, y: 3.9, w: 7.6, h: 0.25, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
-tb(s, "ROUTE:security-reviewer: security-reviewer:claude-sonnet-5\n  (claude-sonnet-5, effort high).\nRule r-security@policy-2026.09.1, 2 candidate(s) weighed.\nScore 880/1000 (cost_penalty 120, skill_match 1000, ...).\nDecisive: skill_match, cost_penalty. Removing any one\n  of these would change the winner.\nMargin 200 over the runner-up.\nRunner-up security-reviewer:claude-opus-4-8: lower score\n  (680 < 880).",
-  { x: 0.8, y: 4.2, w: 7.65, h: 2.05, fontSize: 10, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.05 });
-code(s, 8.85, 3.8, 3.85, 2.5, '$ cairn verify-ledger\n$ cairn explain <id>\n\nstack.ledger.query(\n    subtask_id="s1")\nstack.ledger.shred(decision_id)', 10, "YOU RUN");
-s.addNotes("SAY\nThis is how work is tracked and audited. From a Jira ticket you can follow the correlation id to the trace, the branch, and every decision, and back. The explanation is unedited output built from the recorded numbers by a template, so it cannot drift from the decision.\n\nLIKELY QUESTIONS\n\nQ: What exactly is signed?\nA: Each entry carries a SHA-256 hash chained to the previous entry and an Ed25519 signature. verify-ledger recomputes every link and checks each signature.\n\nQ: Could someone with database access rewrite history?\nA: They could recompute the hashes but could not forge the signatures without the private key. That is why the key must live outside the database, and why we recommend storing the latest hash somewhere separate.\n\nQ: How can an append-only record support deletion?\nA: Sensitive content is encrypted with its own key per entry. Deleting that key makes the content unreadable. The chain records a keyed hash of the content rather than the content itself, so it still verifies and the deleted data cannot be guessed from the hash.\n\nQ: Where do traces go?\nA: They are kept in memory and can be written out as NDJSON. An OpenTelemetry exporter is included for sending them to the team's collector; connecting it in default_stack is a one-line change that has not been made yet.");
+code(s, 0.6, 3.15, 5.15, 3.3, "decision_id  run-7f3a:route:s2:1\ntype         route\nrule         r-security @ policy-2026.09.1\ncandidates\n  sonnet  880   fit 1000   cost -120\n  opus    680   fit 1000   cost -320\nchosen       sonnet, margin 200\nchecks       permission pass, margin pass\nmodel        claude-sonnet-5, effort high\nprev_hash    hash of the row before\nentry_hash   hash of this row\nsignature    Ed25519, from signing.key", 10, "WHAT IS STORED, SIMPLIFIED");
+rect(s, 6.0, 3.15, 6.73, 3.3, NAVY2, { flat: true, r: 0.05 });
+tb(s, "HOW IT READS:  $ cairn explain run-7f3a:route:s2:1", { x: 6.18, y: 3.24, w: 6.4, h: 0.22, fontSize: 9, bold: true, color: MUTE, charSpacing: 1 });
+const EX = [
+  ["ROUTE:security-reviewer: security-reviewer:claude-sonnet-5 (claude-sonnet-5, effort high).", "What was chosen, from chosen and model"],
+  ["Rule r-security@policy-2026.09.1, 2 candidates weighed.", "Which rule and version decided it"],
+  ["Score 880/1000 (autonomy_fit 0, cost_penalty 120, reliability 0, skill_match 1000).", "The winner's sub-scores, from candidates"],
+  ["Decisive: cost_penalty. Without it, the winner would lose its lead.", "Found by removing each sub-score and re-ranking"],
+  ["Margin 200 over the runner-up.", "Under 150 is flagged for a person"],
+  ["Runner-up security-reviewer:claude-opus-4-8: lower score (680 < 880).", "Why the others lost, from their reasons"]];
+EX.forEach(([line, why], i) => {
+  const y = 3.55 + i * 0.47;
+  tb(s, line, { x: 6.18, y, w: 4.3, h: 0.44, fontSize: 8.5, color: CYAN, fontFace: MONO, valign: "middle" });
+  hA(s, 10.5, 10.68, y + 0.22, { color: MUTE, width: 1 });
+  tb(s, why, { x: 10.72, y, w: 1.92, h: 0.44, fontSize: 9.5, color: SOFT, valign: "middle" });
+});
+tb(s, "For a gate, it lists each checker's verdict and reason, and the agent, model, session, and cost behind the work. cairn show lists a run's decisions, and cairn verify-ledger re-checks every hash and signature.",
+  { x: 0.6, y: 6.55, w: 12.13, h: 0.42, fontSize: 11, italic: true, color: SL, valign: "top" });
+s.addNotes("SAY\nThis slide answers the question: why did Cairn do that? Every decision, a route, a gate, a plan step, or a delivery, is saved as one row before the action it allows. cairn explain reads that row and fills a fixed template, so the explanation is the stored numbers in words. No model writes it, so it cannot invent a reason. Read the right side top to bottom: each line says which stored field it comes from.\n\nLIKELY QUESTIONS\n\nQ: How is the decisive factor found?\nA: Cairn removes each sub-score in turn and re-ranks the stored candidates. A factor is decisive if, without it, the winner would lose its lead. Here both models score 1000 on fit, so fit cannot be the reason; only the cost penalty separates them.\n\nQ: Why not let a model write the explanation?\nA: A model's account of a decision is new text, not a reading of the decision, so it can sound right and still be wrong. A template over the stored numbers is exact by construction, and a faithfulness check in the test suite confirms the text names every factor the numbers say is decisive.\n\nQ: What does it say for a gate?\nA: For example: GATE:pass for subtask s0. Then one line per checker, such as tests (ci): pass, and review (model-review): pass, with the reviewer's reason. Then the agent, model, session, and cost that produced the work.\n\nQ: What does it not explain?\nA: Why the model wrote the code the way it did. Cairn explains its own decisions; the model's work is judged by the gate, not explained.\n\nQ: Can an explanation change later?\nA: No. Each row is chained to the one before it and signed, so an edited row fails cairn verify-ledger, and the same row always renders the same text.\n\nQ: Can sensitive data be deleted from an append-only record?\nA: Yes. Sensitive content is encrypted with its own key. Deleting the key makes it unreadable, and the chain still verifies because it records a keyed hash, not the content.\n\nQ: Can tools read it too?\nA: Yes. cairn show --json returns the full rows, and explain_struct returns the same facts as the text in a machine-readable form.");
 
 // ============ 9. JIRA AND GITHUB ============
 s = p.addSlide(); header(s, 10, "Jira and GitHub", "What each outcome writes back");

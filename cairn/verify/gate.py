@@ -119,6 +119,7 @@ class VerificationGate:
         )
         for v, result in results:
             rec.outcome.external_ids[f"family:{v.name}"] = v.family
+            rec.outcome.external_ids[f"reason:{v.name}"] = result.reason[:300]
         rec.outcome.status = outcome.value
 
         if self.ledger is not None:

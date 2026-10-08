@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from ..ledger.provenance import ProvenanceGraph
 from ..router.router import LOW_MARGIN
-from ..types import Candidate, DecisionRecord
+from ..types import Candidate, DecisionRecord, DecisionType
 
 _DIMS = ("skill_match", "cost_penalty", "autonomy_fit", "reliability")
 _DISQUALIFIED_PREFIX = "missing permission"
@@ -53,40 +53,88 @@ def _winner(cands: list[Candidate], drop: str | None = None) -> str:
     return ranked[0].option
 
 
+def _lead(cands: list[Candidate], winner: str, drop: str) -> int:
+    """Winner's lead over the best rival with one sub-score removed, unclamped.
+
+    Unclamped on purpose: clamping both totals to 0 manufactures a tie that the
+    name-order tiebreak then "flips", which would call a factor decisive when
+    every candidate scored the same on it.
+    """
+    def raw(c: Candidate) -> int | None:
+        if c.rejected_reason and c.rejected_reason.startswith(_DISQUALIFIED_PREFIX):
+            return None
+        sub = dict(c.sub_scores)
+        sub[drop] = 0
+        return sub.get("skill_match", 0) - sub.get("cost_penalty", 0) \
+            + sub.get("autonomy_fit", 0) + sub.get("reliability", 0)
+    scores = {c.option: raw(c) for c in cands}
+    rivals = [v for k, v in scores.items() if k != winner and v is not None]
+    return (scores[winner] or 0) - max(rivals) if rivals else 1
+
+
 def decisive_factors(record: DecisionRecord) -> list[str]:
-    """Sub-scores whose removal would flip the winner. Sorted, deterministic."""
+    """Sub-scores whose removal erases the winner's lead. Sorted, deterministic."""
     cands = record.candidates
     if len(cands) < 2 or record.chosen is None:
         return []
-    base = record.chosen.option
-    out = [d for d in _DIMS if _winner(cands, drop=d) != base]
-    return out
+    return [d for d in _DIMS if _lead(cands, record.chosen.option, d) <= 0]
+
+
+def _explain_unscored(record: DecisionRecord) -> str:
+    """Gate, plan, and delivery records: say what each check found, not a ranking."""
+    ids = record.outcome.external_ids
+    where = f" for subtask {record.subtask_id}" if record.subtask_id else ""
+    lines = [f"{record.verdict_token}{where}."]
+    if record.decision_type is DecisionType.GATE:
+        lines.append("Rule: one reject stops the work; a pass needs two passes from two "
+                     "different kinds of checker.")
+        for c in record.candidates:
+            verdict = {1000: "pass", 500: "escalate", 0: "reject"}.get(c.score, str(c.score))
+            reason = ids.get(f"reason:{c.option}", c.rejected_reason or "")
+            lines.append(f"  {c.option} ({ids.get(f'family:{c.option}', '?')}): {verdict}. {reason}".rstrip())
+        if ids.get("agent"):
+            lines.append(f"Work by {ids['agent']} on {ids.get('model_used', '?')}, session "
+                         f"{ids.get('session_id') or '?'}, cost ${float(ids.get('cost_usd', '0')):.2f}.")
+    else:
+        if record.candidates:
+            lines.append("Covers: " + ", ".join(c.option for c in record.candidates) + ".")
+        for chk in (record.policy.checks if record.policy else []):
+            lines.append(f"  {chk.name}: {chk.outcome}. {chk.detail}".rstrip())
+        extra = {k: v for k, v in ids.items() if not k.startswith(("family:", "reason:"))}
+        if extra:
+            lines.append("Recorded: " + ", ".join(f"{k}={v}" for k, v in sorted(extra.items())) + ".")
+    return "\n".join(lines)
 
 
 def explain(record: DecisionRecord, provenance: ProvenanceGraph | None = None) -> str:
-    if record.chosen is None:
-        return f"{record.verdict_token}: no alternatives were scored."
+    if record.chosen is None or record.decision_type is DecisionType.GATE:
+        return _explain_unscored(record)
     chosen = next((c for c in record.candidates if c.option == record.chosen.option), None)
     lines: list[str] = []
     model = record.model.id if record.model else "?"
     effort = record.model.effort if record.model and record.model.effort else "default"
     lines.append(f"{record.verdict_token}: {record.chosen.option} ({model}, effort {effort}).")
     if record.policy:
+        n = len(record.candidates)
         lines.append(f"Rule {record.policy.rule_id}@{record.policy.rule_version}, "
-                     f"{len(record.candidates)} candidate(s) weighed.")
+                     f"{n} candidate{'s' if n != 1 else ''} weighed.")
     if chosen:
         parts = ", ".join(f"{k} {v}" for k, v in sorted(chosen.sub_scores.items()))
         lines.append(f"Score {chosen.score}/1000 ({parts}).")
     dec = decisive_factors(record)
     if dec:
         lines.append("Decisive: " + ", ".join(dec)
-                     + ". Removing any one of these would change the winner.")
+                     + (". Without it, the winner would lose its lead." if len(dec) == 1
+                        else ". Without any one of these, the winner would lose its lead."))
     else:
         lines.append("No single factor is decisive. Removing any one sub-score "
                      "leaves the winner unchanged.")
     margin = record.chosen.decision_margin
     flag = "  [low margin, flagged for review]" if margin < LOW_MARGIN else ""
-    lines.append(f"Margin {margin} over the runner-up.{flag}")
+    if len(record.candidates) > 1:
+        lines.append(f"Margin {margin} over the runner-up.{flag}")
+    else:
+        lines.append("The rule offers no other candidate, so there is no runner-up.")
     losers = [c for c in record.candidates if c.option != record.chosen.option]
     if losers:
         c = losers[0]

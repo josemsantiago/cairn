@@ -419,12 +419,12 @@ ex.forEach((e, i) => {
 });
 rect(s, 0.6, 2.9, 12.1, 1.95, NAVY2, { flat: true, r: 0.05 });
 tb(s, "Real output for the routing example on the previous slides", { x: 0.85, y: 3.0, w: 8, h: 0.35, fontSize: 11, italic: true, color: MUTE });
-tb(s, "ROUTE:security-reviewer: security-reviewer:claude-sonnet-5 (claude-sonnet-5, effort high).\nRule r-security@policy-2026.09.1, 2 candidate(s) weighed.\nScore 880/1000 (autonomy_fit 0, cost_penalty 120, reliability 0, skill_match 1000).\nDecisive: skill_match, cost_penalty. Removing any one of these would change the winner.\nMargin 200 over the runner-up.\nRunner-up security-reviewer:claude-opus-4-8: lower score (680 < 880).",
+tb(s, "ROUTE:security-reviewer: security-reviewer:claude-sonnet-5 (claude-sonnet-5, effort high).\nRule r-security@policy-2026.09.1, 2 candidates weighed.\nScore 880/1000 (autonomy_fit 0, cost_penalty 120, reliability 0, skill_match 1000).\nDecisive: cost_penalty. Without it, the winner would lose its lead.\nMargin 200 over the runner-up.\nRunner-up security-reviewer:claude-opus-4-8: lower score (680 < 880).",
   { x: 0.85, y: 3.35, w: 11.7, h: 1.9, fontSize: 11.5, color: CYAN, fontFace: MONO, valign: "top", lineSpacingMultiple: 1.15 });
 rect(s, 0.6, 5.15, 12.1, 0.95, PANEL, { flat: true });
 tb(s, "It answers the questions people actually ask: why this specialist was chosen, why the runner-up lost, and which factor would have changed the outcome. No second model writes the explanation, so it cannot drift from the decision.",
   { x: 0.9, y: 5.15, w: 11.5, h: 0.95, fontSize: 13, color: INK, valign: "middle" });
-s.addNotes("This output is unedited, from the same decision shown on the router slide. A factor counts as decisive when removing it would change the winner, which anyone can check. The auditor in the green box does exactly that on a sample of decisions. Be precise if challenged: the explanation matches the decision the policy made, and it does not claim to describe a model's inner reasoning. Next, how the system improves from one run to the next.");
+s.addNotes("This output is unedited, from the same decision shown on the router slide. A factor counts as decisive when, without it, the winner would lose its lead, which anyone can check. Fit is not decisive here because both models score 1000 on it. The auditor in the green box does exactly that on a sample of decisions. Be precise if challenged: the explanation matches the decision the policy made, and it does not claim to describe a model's inner reasoning. Next, how the system improves from one run to the next.");
 
 // ===================== 17. MEMORY =====================
 s = p.addSlide(); header(s, 3, "Memory makes routing better with every run");

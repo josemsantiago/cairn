@@ -29,7 +29,7 @@ So, precisely:
 - **Explanations are faithful to the policy layer, not to a model's hidden reasoning.**
   Every routing and gate decision is rendered from the integer scores that actually
   drove it — by a template, with no LLM narration step. "Decisive factors" are computed
-  by ablation: a factor is decisive if zeroing it would change the winner, which is a
+  by ablation: a factor is decisive if zeroing it erases the winner's lead, which is a
   counterfactual you can check. A separate auditor verifies that claim by intervention.
   This is sound because the decision function is deterministic; it says nothing about a
   model's internals, and it doesn't claim to.
