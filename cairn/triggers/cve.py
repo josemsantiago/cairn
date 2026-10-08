@@ -313,7 +313,7 @@ class CVEHandler:
     def _draft_pr(self, adv: CVEAdvisory, branch_name: str, patch: dict, q) -> int:
         body = (f"Automated remediation for {adv.advisory_id}.\n\n"
                 f"{patch['diff_summary']}\n\n"
-                f"Draft — a human reviews and merges. Merge is never automated.\n\n"
+                f"This is a draft. A person reviews and merges it; merging is never automated.\n\n"
                 f"Source advisory (untrusted, shown fenced and inert):\n"
                 f"{safe_prompt_block(q)}")
         pr = self.gh.open_pull_request(adv.repo, head=branch_name, base="main",
@@ -359,8 +359,8 @@ class CVEHandler:
         return "\n".join([
             f"CVE {adv.advisory_id} in {adv.repo}: opened draft PR #{pr_number} "
             f"(branch {rec.outcome.external_ids['branch']}).",
-            "Assessment routing — " + explain(route_assess).splitlines()[0],
-            f"Verification — {gate_rec.verdict_token} across "
+            "Assessment routing: " + explain(route_assess).splitlines()[0],
+            f"Verification: {gate_rec.verdict_token} across "
             f"{len(gate_rec.candidates)} independent verifiers.",
             f"Merge is human-gated: {merge_reason}",
             "The advisory text was treated as untrusted and never drove an action "

@@ -70,7 +70,7 @@ def explain(record: DecisionRecord, provenance: ProvenanceGraph | None = None) -
     lines: list[str] = []
     model = record.model.id if record.model else "?"
     effort = record.model.effort if record.model and record.model.effort else "default"
-    lines.append(f"{record.verdict_token} — {record.chosen.option} ({model}, effort {effort}).")
+    lines.append(f"{record.verdict_token}: {record.chosen.option} ({model}, effort {effort}).")
     if record.policy:
         lines.append(f"Rule {record.policy.rule_id}@{record.policy.rule_version}, "
                      f"{len(record.candidates)} candidate(s) weighed.")
@@ -80,12 +80,12 @@ def explain(record: DecisionRecord, provenance: ProvenanceGraph | None = None) -
     dec = decisive_factors(record)
     if dec:
         lines.append("Decisive: " + ", ".join(dec)
-                     + " — zeroing any one would change the winner.")
+                     + ". Removing any one of these would change the winner.")
     else:
-        lines.append("No single factor is decisive; the choice is robust to "
-                     "dropping any one sub-score.")
+        lines.append("No single factor is decisive. Removing any one sub-score "
+                     "leaves the winner unchanged.")
     margin = record.chosen.decision_margin
-    flag = "  [low margin — flagged for review]" if margin < LOW_MARGIN else ""
+    flag = "  [low margin, flagged for review]" if margin < LOW_MARGIN else ""
     lines.append(f"Margin {margin} over the runner-up.{flag}")
     losers = [c for c in record.candidates if c.option != record.chosen.option]
     if losers:
