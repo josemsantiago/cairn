@@ -28,6 +28,9 @@ cairn = "cairn.cli:main"
 where = ["."]
 include = ["cairn*"]
 
+[tool.setuptools.package-data]
+cairn = ["data/*.yaml", "data/*.md"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

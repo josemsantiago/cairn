@@ -264,38 +264,52 @@ def _show(args: argparse.Namespace) -> int:
 
 SKILL = """---
 name: cairn
-description: Run a multi-step engineering task through Cairn, which plans it, routes each subtask to a specialist agent, checks the result with tests and a reviewer, and records every decision.
+description: Run, watch, stop, resume, or explain multi-step engineering work through Cairn, which plans it, routes each subtask to a specialist agent, checks the result with tests and a reviewer, and records every decision.
 disable-model-invocation: true
 allowed-tools: Bash(cairn plan *), Bash(cairn log *), Bash(cairn show *), Bash(cairn explain *), Bash(cairn doctor *)
 ---
 
-Cairn decides what runs. Your part is to start it, show the user the plan, and report what happened.
+Cairn decides what runs. Your part is to start it, show the person the plan, report what happened, and explain decisions from its record. The full guide is in reference.md beside this file; read it before anything not covered here.
 
-1. Read the repository's CLAUDE.md, CONTRIBUTING, and package or build files to find its test command and its required checks (lint, typecheck), plus any install step a fresh checkout needs. If a `cairn.toml` exists, it already says these. Without a test command, every result needs a person.
-2. Show the plan: `cairn plan "<task>" --json`. First show its checklist, one line per requirement, and which subtask covers each. Then list each wave with its subtasks, agents, and models. Show the plan's `commands` too: they come from cairn.toml and will run on the user's machine. Ask the user to confirm the checklist and the commands before going ahead; if a requirement is wrong or missing, reword the task and plan again.
-3. Run it in the background, since runs take minutes. Claude Code will ask the user to approve this command, so they see exactly which test and check commands will run: `cairn run "<task>" --test-cmd "<test command>" --check "<lint command>" --setup "<install command>" --draft-pr --json`. Omit flags that cairn.toml already sets. Add `--jira KEY` when the user names a ticket. Cairn works in its own git worktree, so the user's checkout is never touched. While it runs, show progress with `cairn log`.
-4. Report the checklist with each item done or missing, each subtask's verdict, cost, and decision ids, the run status, and the draft PR link. If the run stopped, say why and show `cairn show <run-id>`.
-5. Answer why-questions with `cairn explain <decision-id>`. To stop a run, use `cairn stop`; continue it with `cairn run --resume <run-id>`. If a person has reviewed a rejected subtask and accepts it, resume with `--accept <subtask-id>`. If connections fail, run `cairn doctor`.
+What the person asked for decides what to run:
+- A task: the five steps below.
+- "status" or "how is it going": `cairn log`.
+- "stop": `cairn stop`. "resume" or "continue": `cairn run --resume <run-id>`; add `--accept <subtask>` only if the person says they reviewed it and accept it.
+- "why" or "explain": `cairn show <run-id>`, then `cairn explain <decision-id>`, read back in plain words.
+- "doctor" or a connection problem: `cairn doctor`.
 
-Never merge the draft or mark it ready for review unless the user asks.
+For a task:
+1. Find the repository's test command, its required checks (lint, typecheck), and any install step a fresh checkout needs, in cairn.toml or else in CLAUDE.md, CONTRIBUTING, and package or build files. Without a test command, every result needs a person.
+2. Show the plan: `cairn plan "<task>" --json`. Show its checklist and which subtask covers each line, each wave with its agents, models, and sizes, and its `commands`, which come from cairn.toml and will run on the person's machine. Ask them to confirm; if a requirement is wrong or missing, reword the task and plan again.
+3. Run it in the background: `cairn run "<task>" --test-cmd "<cmd>" --check "<cmd>" --setup "<cmd>" --draft-pr --json`. Leave out flags cairn.toml sets; add `--jira KEY` when they name a ticket. Read the command back before they approve it. Cairn works in its own git worktree, so their checkout is never touched.
+4. While it runs, summarize changes from `cairn log` every minute or two.
+5. Report the checklist with each item done or missing, each subtask's verdict, the cost, the decision ids, the status, and the draft PR link or branch. If it did not pass, say why and what the person can do next (reference.md lists each case).
+
+Never add --no-sandbox or --test-network unless the person asks for it. Never merge the draft or mark it ready for review unless they ask.
 """
 
 
 def _install_skill(args: argparse.Namespace) -> int:
     base = Path(args.repo) if args.project else Path.home()
-    target = base / ".claude" / "skills" / "cairn" / "SKILL.md"
-    for part in (target, *target.parents):
+    folder = base / ".claude" / "skills" / "cairn"
+    for part in (folder / "SKILL.md", *folder.parents):
         if part == base:
             break
         if part.is_symlink():
             print(f"{part} is a symlink; refusing to write through it")
             return 1
+    target = folder / "SKILL.md"
     if target.exists() and not args.force:
         print(f"{target} exists; pass --force to replace it")
         return 1
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(SKILL)
-    print(f"wrote {target}. In Claude Code, type /cairn followed by the task.")
+    folder.mkdir(parents=True, exist_ok=True)
+    guide = (Path(__file__).parent / "data" / "operator.md").read_text()
+    for name, text in (("SKILL.md", SKILL), ("reference.md", guide)):
+        if (folder / name).is_symlink():
+            print(f"{folder / name} is a symlink; refusing to write through it")
+            return 1
+        (folder / name).write_text(text)
+    print(f"wrote {folder}. In Claude Code, type /cairn followed by the task.")
     if args.project:
         print("Commit it to share /cairn with everyone who works in this repository.")
     return 0

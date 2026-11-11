@@ -35,6 +35,11 @@ Claude Code shows the plan, its checklist, and the commands it will run, asks yo
 confirm, starts the run in the background, and reports back with the result and the
 link to the draft.
 
+Assistants that work in this repository read [CLAUDE.md](CLAUDE.md) or
+[AGENTS.md](AGENTS.md). The guide they follow to run Cairn for you is
+[cairn/data/operator.md](cairn/data/operator.md); `install-skill` installs it beside
+the skill, so it is available in every repository.
+
 ## What happens when you type /cairn
 
 | Step | What happens | What is saved |

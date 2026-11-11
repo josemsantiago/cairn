@@ -168,6 +168,7 @@ def test_key_is_private_and_the_chain_verifies_across_runs(repo):
 
 def test_install_skill_does_not_overwrite(tmp_path, capsys):
     assert main(["install-skill", "--project", "--repo", str(tmp_path)]) == 0
+    assert (tmp_path / ".claude" / "skills" / "cairn" / "reference.md").read_text().startswith("# Operating Cairn")
     assert main(["install-skill", "--project", "--repo", str(tmp_path)]) == 1
     assert "exists" in capsys.readouterr().out
 
