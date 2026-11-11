@@ -1,0 +1,21 @@
+# cairn.toml, at the repository root. Commit it so the whole team runs Cairn the same way.
+# Flags on the command line win. Secrets never go here: tokens and webhook URLs come
+# from the environment. The sandbox and network switches are flags only, never this file.
+
+[run]
+test_cmd = "pnpm test"                       # the gate's main check; agents may run it too
+checks = ["pnpm run typecheck", "pnpm run lint"]   # each is a separate gate check
+setup = "pnpm install --frozen-lockfile"     # once per run, in the fresh worktree, with network
+budget_usd = 5                               # hard cap for the whole run, retries included
+jobs = 2                                     # read-only subtasks side by side
+timeout = 1800                               # seconds per agent session
+test_timeout = 2400                          # seconds per gate command
+draft_pr = true                              # on a full pass, push the branch and open a draft PR
+pass_env = ["NODE_ENV"]                      # extra variables tests may see
+network_domains = []                         # for agent Bash, only when run with --test-network
+
+[notify]
+slack = true                                 # needs SLACK_WEBHOOK_URL, or SLACK_BOT_TOKEN + channel
+slack_channel = "#eng-cairn"
+confluence_space = "ENG"                     # needs ATLASSIAN_URL, ATLASSIAN_EMAIL, ATLASSIAN_API_TOKEN
+confluence_parent = "123456"                 # optional parent page id

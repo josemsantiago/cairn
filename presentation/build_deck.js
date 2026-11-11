@@ -540,9 +540,9 @@ const sec = [
   ["Quarantine", "Outside text is checked for injection and fenced off before any model reads it."],
   ["Least privilege", "Each agent has a permission scope, and the router never sends it work outside that scope."],
   ["Hard limits", "Caps on cost, steps, and time, plus a kill switch for new work, keep every run small."],
-  ["Validated identifiers", "Ticket keys, repository names, and advisory fields are checked and encoded before they reach an API."],
-  ["Signed audit trail", "Decisions are signed and chained, so any change to the record can be detected."],
-  ["Right to erasure", "Personal data can be deleted while the audit chain still verifies."],
+  ["Sandbox", "The agents' code cannot read your credentials or Cairn's state, or reach the network."],
+  ["Own worktree", "Each run works on its own branch; your checkout is never touched, and state lives outside it."],
+  ["Signed audit trail", "Decisions are signed and chained; the journal refuses rows it did not write."],
 ];
 sec.forEach((c, i) => {
   const x = 0.6 + (i % 3) * 4.1, y = 1.85 + Math.floor(i / 3) * 1.95;
@@ -579,7 +579,7 @@ s.addNotes("Bring this up before anyone forces you to. Stating the limits plainl
 
 // ===================== 23. STATUS =====================
 s = p.addSlide(); header(s, 5, "Where the project stands today");
-[["180", "automated tests passing", TEAL], ["18", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["223", "automated tests passing", TEAL], ["19", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 0.6 + i * 4.1;
   rect(s, x, 1.85, 3.85, 1.75, PANEL);
   tb(s, st[0], { x: x + 0.3, y: 1.98, w: 3.3, h: 0.95, fontSize: 50, bold: true, color: st[2] });
@@ -591,7 +591,7 @@ tb(s, "Every feature in this deck runs end to end, including both workflows and 
   { x: 0.9, y: 4.55, w: 5.45, h: 1.2, fontSize: 13.5, color: INK, valign: "top" });
 rect(s, 6.75, 3.9, 5.95, 1.95, NAVY);
 tb(s, "Next steps, all infrastructure", { x: 7.05, y: 4.05, w: 5.4, h: 0.45, fontSize: 16, bold: true, color: CYAN });
-tb(s, "A live run against a sandbox GitHub and Jira organization, stronger isolation for agents, a production workflow engine and graph database behind the existing interfaces, and a formal benchmark evaluation.",
+tb(s, "A live run against real Jira, Confluence, and Slack workspaces, the signing key in a key manager, a production workflow engine and graph database behind the existing interfaces, and a formal benchmark evaluation.",
   { x: 7.05, y: 4.55, w: 5.45, h: 1.2, fontSize: 13.5, color: "C7D4DE", valign: "top" });
 s.addNotes("End the build story on a confident note. Every feature shown today runs and is tested, and what remains needs an account or a piece of infrastructure rather than a new design. Each next step already has an interface waiting for it, so adoption is a wiring task, not a rewrite. Then open the floor.");
 

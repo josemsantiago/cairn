@@ -14,6 +14,7 @@ from typing import Callable, Optional, Protocol, runtime_checkable
 from urllib.parse import quote
 
 from ..errors import CairnError
+from ..retry import send_with_retry
 
 
 def _seg(value: object) -> str:
@@ -129,6 +130,45 @@ class StubJira:
 
 # --- real adapter -----------------------------------------------------------
 
+def adf(text: str) -> dict:
+    """Plain text as an Atlassian Document, which Jira Cloud's v3 API requires."""
+    paragraphs = [p for p in text.split("\n") if p.strip()] or [""]
+    return {"type": "doc", "version": 1, "content": [
+        {"type": "paragraph", "content": [{"type": "text", "text": p}] if p else []}
+        for p in paragraphs]}
+
+
+def adf_text(doc: object) -> str:
+    """The readable text of an Atlassian Document (or a plain string, unchanged)."""
+    if isinstance(doc, str) or doc is None:
+        return doc or ""
+    out: list[str] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "text":
+                out.append(str(node.get("text", "")))
+            for child in node.get("content", []) or []:
+                walk(child)
+            if node.get("type") in ("paragraph", "heading", "listItem"):
+                out.append("\n")
+    walk(doc)
+    return "".join(out).strip()
+
+
+def jira_from_env(env: Optional[dict] = None) -> "JiraCloud":
+    """A live client from ATLASSIAN_URL, ATLASSIAN_EMAIL, and ATLASSIAN_API_TOKEN."""
+    import os
+
+    env = os.environ if env is None else env
+    url = env.get("JIRA_URL") or env.get("ATLASSIAN_URL")
+    email = env.get("JIRA_EMAIL") or env.get("ATLASSIAN_EMAIL")
+    token = env.get("JIRA_API_TOKEN") or env.get("ATLASSIAN_API_TOKEN")
+    if not (url and email and token):
+        raise JiraError("set ATLASSIAN_URL, ATLASSIAN_EMAIL, and ATLASSIAN_API_TOKEN for Jira")
+    return JiraCloud(url, email, token, transport=jira_urllib_transport)
+
+
 @dataclass(frozen=True)
 class HTTPRequest:
     method: str
@@ -160,7 +200,14 @@ def jira_urllib_transport(request: HTTPRequest) -> dict:
     req = urllib.request.Request(
         request.url, data=data, headers=request.headers, method=request.method
     )
-    with urllib.request.urlopen(req) as resp:  # noqa: S310 - BYO transport, opt-in
+    return send_with_retry(request.method, lambda: _open(req))
+
+
+def _open(req) -> dict:
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - BYO transport, opt-in
         body = resp.read()
         return json.loads(body) if body else {}
 
@@ -208,7 +255,7 @@ class JiraCloud:
             summary=fields.get("summary", ""),
             status=fields.get("status", {}).get("name", ""),
             issue_type=fields.get("issuetype", {}).get("name", "Task"),
-            description=fields.get("description") or "",
+            description=adf_text(fields.get("description")),
         )
 
     def transition(self, key: str, to_status: str) -> JiraTransition:
@@ -227,7 +274,7 @@ class JiraCloud:
     def comment(self, key: str, body: str) -> JiraComment:
         self._transport(HTTPRequest(
             "POST", f"{self._base_url}/rest/api/3/issue/{_seg(key)}/comment",
-            self._headers(), {"body": body},
+            self._headers(), {"body": adf(body)},
         ))
         return JiraComment(key=key, body=body)
 

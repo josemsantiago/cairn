@@ -122,3 +122,48 @@ the chosen option, the margin, and the rule — the "why was this chosen" the st
 does not model — joined to the ledger by trace_id. The tracer is self-contained
 (in-memory + NDJSON); a real OTLP exporter drops in behind a lazy import. Logs record
 what happened; these spans record why, queryably.
+
+## D14 — Claude Code is the executor; Cairn drives
+
+The team works in Claude Code, so `/cairn` is the way in. But the Claude Code session
+you type in does not run the loop: it starts `cairn`, and Cairn launches each subtask
+as its own `claude -p` session. If the session drove, a model would choose what runs
+next and the run could not be replayed or audited. With Cairn driving, scheduling,
+tool grants, model choice, and gating stay in code, and every launch is recorded.
+Agent instructions are appended from your own agents folder rather than selected with
+`--agent`, because an agent file's tool list and model would override Cairn's grants
+and hide the tool that returns schema-checked JSON (found in a live run).
+
+## D15 — Contain agent code; do not trust narrower rules
+
+An agent that can edit a repository and run its tests can run any code: a test helper,
+a package script, a hook. A security review proved this with a test helper that forged
+the reviewer's verdict in the journal. Narrowing permission rules cannot fix that, so
+Cairn contains the code instead: state lives outside the repository, the commands the
+agents' code reaches run in the OS sandbox (Seatbelt, bubblewrap) and sessions in
+Claude Code's sandbox, both without credentials, Cairn's state, or network; the journal
+refuses rows it did not write; delivery runs no repository hooks and leaves CI changes
+to a person. Without a sandbox a run refuses to start, unless the person opts out.
+
+## D16 — A run works in its own worktree
+
+Each run gets branch `cairn/<run-id>` in a git worktree outside the checkout. The
+person's checkout and their Claude Code session are never touched, two runs never
+collide, and the pull request targets the branch the run started from. The cost is a
+setup step for repositories whose dependencies live in the tree (`--setup`).
+
+## D17 — The task is a checklist, and the last gate checks it
+
+Each requirement in the task becomes one checklist line in the person's words, maps to
+exactly one subtask (or the plan stops), and is checked against the whole change by a
+final gate that needs the tests to agree. Per-subtask gates prove each piece is right;
+only this one proves nothing was left out.
+
+## D18 — Retry what is transient, nothing else
+
+An overloaded API, a rate limit, or a dropped connection is retried with exponential
+backoff and full jitter, three tries, each charged to the budget. A schema rejection, a
+blocked report, or a failing test is not: trying again would spend money and hide the
+signal. A rejected subtask gets one rework with the reasons, then a person decides.
+A step that keeps failing is not recorded, so resuming the run tries it again. HTTP
+writes are retried only on a rate limit, so a comment never posts twice.

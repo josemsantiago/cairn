@@ -81,6 +81,20 @@ Original scope:
 - The open research question the hostile review named: **faithfulness ground-truth pairs for
   routing/gate decisions** — no benchmark exists; building one is publishable.
 
+## Phase 4 — run from Claude Code  (done)
+
+- `/cairn` skill and `cairn plan | run | log | stop | show | explain | doctor | discover`.
+- Each subtask as a sandboxed `claude -p` session in the run's own worktree; state
+  outside the repository; a guarded journal; delivery as a draft PR against the base.
+- Checklist planning with a final acceptance gate; one rework per rejected subtask;
+  retries with backoff for transient failures; size estimated from the repository.
+- Jira comments and PR links, Slack messages, Confluence run pages; `cairn.toml`.
+- Checked live end to end, including a crash and resume.
+
+Next: a live run against real Jira, Confluence, and Slack workspaces; the signing key in
+a key manager; a model-backed decomposer behind the existing hook, with the coverage
+check kept; a bubblewrap run on Linux CI.
+
 ## Deferred deliberately
 
 Multi-repo run groups, a web UI for the ledger, and a full A2A endpoint layer wait until the

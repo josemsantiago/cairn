@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from .app import default_stack
+from .errors import CairnError
 from .explain import explain
 from .ledger import Ledger
 
@@ -39,24 +41,36 @@ def _demo_cve(args: argparse.Namespace) -> int:
     return 0
 
 
+def _db(args: argparse.Namespace) -> str:
+    """The ledger to read: --db if given, else this repository's state."""
+    from .run.state import home_for
+
+    return args.db or home_for(args.repo).db
+
+
 def _verify_ledger(args: argparse.Namespace) -> int:
     from cryptography.hazmat.primitives import serialization
 
-    led = Ledger(args.db)
-    pub_path = Path(args.db).parent / "signing.pub"
-    pub = serialization.load_pem_public_key(pub_path.read_bytes()) if pub_path.exists() else None
+    from .run.state import fingerprint
+
+    db = _db(args)
+    led = Ledger(db)
+    pub_path = Path(args.pubkey) if args.pubkey else Path(db).parent / "signing.pub"
+    raw = pub_path.read_bytes() if pub_path.exists() else None
+    pub = serialization.load_pem_public_key(raw) if raw else None
     try:
         led.verify_chain(pub)
     except Exception as e:
         print(f"TAMPER: {e}")
         return 1
-    signed = "signatures checked" if pub else "no public key, hashes only"
+    signed = (f"signatures checked with key {fingerprint(raw)}; compare it with a copy kept "
+              f"elsewhere, or pass --pubkey" if raw else "no public key, hashes only")
     print(f"ok: {len(led)} decisions, chain intact ({signed})")
     return 0
 
 
 def _explain(args: argparse.Namespace) -> int:
-    led = Ledger(args.db)
+    led = Ledger(_db(args))
     rec = led.get(args.decision_id)
     if rec is None:
         print(f"no such decision: {args.decision_id}")
@@ -70,43 +84,166 @@ def _print(report: dict, as_json: bool) -> None:
         print(json.dumps(report, indent=2))
         return
     print(f"{report['run_id']}  {report.get('status', 'planned')}  {report.get('reason', '')}".rstrip())
+    if report.get("commands") and any(report["commands"].get(k) for k in ("tests", "checks", "setup")):
+        c = report["commands"]
+        print(f"commands from {c['from']}: tests {c['tests'] or '-'}; checks {', '.join(c['checks']) or '-'}; "
+              f"setup {c['setup'] or '-'}")
+    if report.get("checklist"):
+        print("checklist")
+        for item in report["checklist"]:
+            mark = item.get("status") or "covered by " + ", ".join(item.get("covered_by", []))
+            where = f" ({item['where']})" if item.get("where") else ""
+            print(f"  [{item['index']}] {item['item']}  {mark}{where}")
     for i, wave in enumerate(report["waves"], 1):
         print(f"wave {i}")
         for row in (r for r in report["subtasks"] if r["id"] in wave):
-            verdict = row.get("verdict", f"margin {row.get('margin')}")
+            verdict = row.get("verdict") or f"margin {row.get('margin')}, {row.get('band', 'small')} ({row.get('band_source', '')})"
+            if row.get("reworked"):
+                verdict += " after one rework"
+            if row.get("accepted_by"):
+                verdict += f", accepted by {row['accepted_by']}"
             print(f"  {row['id']}  {row['agent']} ({row['model']})  {verdict}")
     if "cost_usd" in report:
         print(f"cost ${report['cost_usd']:.2f}   ledger {report['ledger']}")
     if report.get("pr") or report.get("pr_reason"):
         print(f"draft PR {report.get('pr') or 'not opened: ' + report['pr_reason']}")
+    elif report.get("status") == "passed" and report.get("branch"):
+        print(f"branch {report['branch']} (compare with: git diff {report.get('base') or 'HEAD'}...{report['branch']})")
+    if report.get("worktree"):
+        print(f"work in progress {report['worktree']}")
+    for target, result in (report.get("notified") or {}).items():
+        print(f"{target} {result}")
+    if report.get("note"):
+        print(report["note"])
+
+
+def _config(repo: str) -> dict:
+    """Settings from cairn.toml at the repository root. Flags on the command line win.
+
+    Only behavior lives here (commands, budgets, where to notify); tokens and
+    webhook URLs come from the environment, never from a file in the repository.
+    Turning the sandbox off or opening the network is not accepted from the file.
+    """
+    import tomllib
+
+    path = Path(repo) / "cairn.toml"
+    if not path.is_file():
+        return {}
+    with path.open("rb") as fh:
+        data = tomllib.load(fh)
+    flat = dict(data.get("run", {}))
+    flat.update({f"notify_{k}": v for k, v in data.get("notify", {}).items()})
+    return flat
+
+
+def _pick(args: argparse.Namespace, cfg: dict, name: str, default=None):
+    value = getattr(args, name, None)
+    if value not in (None, [], False):
+        return value
+    return cfg.get(name, default)
 
 
 def _plan(args: argparse.Namespace) -> int:
     from .run import plan_task
 
-    _print(plan_task(args.task, args.repo, args.band), args.json)
+    report = plan_task(args.task, args.repo, args.band)
+    cfg = _config(args.repo)
+    # What a run would execute, including anything cairn.toml sets, shown before you approve it.
+    report["commands"] = {"tests": cfg.get("test_cmd"), "checks": list(cfg.get("checks", [])),
+                          "setup": cfg.get("setup"), "from": "cairn.toml" if cfg else "flags only"}
+    _print(report, args.json)
     return 0
 
 
 def _run(args: argparse.Namespace) -> int:
-    from .run import ClaudeCodeExecutor, RunOptions, StubExecutor, run_task
+    from .run import ClaudeCodeExecutor, RunOptions, StubExecutor, Targets, notify, run_task
 
     if not args.task and not args.resume:
         print("give a task, or --resume RUN_ID")
         return 1
-    if not args.test_cmd and not args.resume:
+    cfg = _config(args.repo)
+    test_cmd = _pick(args, cfg, "test_cmd")
+    if not test_cmd and not args.resume:
         print("no --test-cmd: the gate has one kind of checker, so results will need a person",
               file=sys.stderr)
-    executor = StubExecutor() if args.executor == "stub" else ClaudeCodeExecutor(args.claude_bin)
-    opts = RunOptions(test_cmd=args.test_cmd, budget_usd=args.budget_usd, jobs=args.jobs,
-                      band=args.band, timeout=args.job_timeout, draft_pr=args.draft_pr)
-    report = run_task(args.task, executor, args.repo, opts, resume=args.resume)
+    dev = getattr(args, "executor", "claude")
+    executor = StubExecutor() if dev == "stub" else ClaudeCodeExecutor(getattr(args, "claude_bin", "claude"))
+    opts = RunOptions(
+        test_cmd=test_cmd, budget_usd=float(_pick(args, cfg, "budget_usd", 5.0)),
+        jobs=int(_pick(args, cfg, "jobs", 2)), band=_pick(args, cfg, "band"),
+        timeout=int(_pick(args, cfg, "job_timeout", cfg.get("timeout", 1800))),
+        draft_pr=bool(_pick(args, cfg, "draft_pr", False)),
+        checks=list(_pick(args, cfg, "check", cfg.get("checks", []))),
+        setup=_pick(args, cfg, "setup"), test_timeout=int(_pick(args, cfg, "test_timeout", 1800)),
+        pass_env=list(args.pass_env or []),  # flags only: a variable is a credential until shown otherwise
+        # A repository's file may not weaken containment: only your own flags can.
+        sandbox=not args.no_sandbox, test_network=bool(args.test_network),
+        network_domains=list(cfg.get("network_domains", [])))
+    progress = None if args.quiet else (lambda line: print(line, file=sys.stderr, flush=True))
+    report = run_task(args.task, executor, args.repo, opts, resume=args.resume,
+                      on_event=progress, accept=tuple(args.accept or ()),
+                      budget_usd=args.budget_usd if args.resume else None)
+    targets = Targets(
+        jira=args.jira, slack=bool(_pick(args, cfg, "slack", cfg.get("notify_slack", False))),
+        slack_channel=_pick(args, cfg, "slack_channel", cfg.get("notify_slack_channel")),
+        confluence_space=_pick(args, cfg, "confluence", cfg.get("notify_confluence_space")),
+        confluence_parent=cfg.get("notify_confluence_parent"))
+    if targets.any() and report["status"] != "stopped":
+        report["notified"] = notify(report, args.repo, targets)
     _print(report, args.json)
     return 0 if report["status"] == "passed" else 2
 
 
+def _stop(args: argparse.Namespace) -> int:
+    from .run.state import open_home
+
+    home, _ = open_home(args.repo)
+    home.stop.touch()
+    print("Cairn will end the current session and stop. Continue with cairn run --resume <run-id>.")
+    return 0
+
+
+def _log(args: argparse.Namespace) -> int:
+    from .run.state import home_for
+
+    runs = home_for(args.repo).runs
+    logs = sorted(runs.glob("*.log"), key=lambda f: f.stat().st_mtime) if runs.is_dir() else []
+    path = runs / f"{args.run_id}.log" if args.run_id else (logs[-1] if logs else None)
+    if not path or not path.is_file():
+        print("no run log yet")
+        return 1
+    print(path.read_text().rstrip())
+    return 0
+
+
+def _doctor(args: argparse.Namespace) -> int:
+    from .doctor import FAILED, checks, render
+
+    rows = checks(args.repo, args.aws_profile)
+    print(render(rows))
+    required = {"claude", "git", "repository", "sandbox"}
+    return 1 if any(name in required and state == FAILED for name, state, _ in rows) else 0
+
+
+def _discover(args: argparse.Namespace) -> int:
+    from .discover import discover_repos
+
+    report: dict = {"repos": [r.__dict__ for r in discover_repos(args.root)]}
+    if args.aws:
+        try:
+            from .discover.cloud import AwsReadOnly
+            import boto3  # noqa: F401
+            report["aws"] = AwsReadOnly(profile=args.aws_profile,
+                                        region=args.aws_region or "us-east-1").inventory()
+        except ImportError:
+            from .discover.cloud import AwsCli
+            report["aws"] = AwsCli(profile=args.aws_profile, region=args.aws_region).inventory()
+    print(json.dumps(report, indent=2, default=str))
+    return 0
+
+
 def _show(args: argparse.Namespace) -> int:
-    led = Ledger(str(Path(args.repo) / ".cairn" / "cairn.db"))
+    led = Ledger(_db(args))
     recs = led.query()
     run_id = args.run_id or (recs[-1].run_id if recs else None)
     rows = [r for r in recs if r.run_id == run_id]
@@ -124,31 +261,40 @@ def _show(args: argparse.Namespace) -> int:
 
 SKILL = """---
 name: cairn
-description: Run a multi-step engineering task through Cairn, which plans it, routes each subtask to a specialist agent, checks the result with tests and a reviewer, and records every decision. Use when the user asks to run work through Cairn.
-allowed-tools: Bash(cairn *)
+description: Run a multi-step engineering task through Cairn, which plans it, routes each subtask to a specialist agent, checks the result with tests and a reviewer, and records every decision.
+disable-model-invocation: true
+allowed-tools: Bash(cairn plan *), Bash(cairn log *), Bash(cairn show *), Bash(cairn explain *), Bash(cairn doctor *)
 ---
 
 Cairn decides what runs. Your part is to start it, show the user the plan, and report what happened.
 
-1. Find the repository's test command first. Without `--test-cmd`, every result needs a person.
-2. Show the plan: `cairn plan "<task>" --json`. List each wave with its subtasks, agents, and models, then ask the user whether to go ahead.
-3. Run it: `cairn run "<task>" --test-cmd "<test command>" --draft-pr --json`. It needs a clean working tree. Run it in the background when the task is large.
-4. Report each subtask's verdict, cost, and decision ids, the run status, and the draft PR link. If the run stopped, say why and show `cairn show <run-id>`.
-5. Answer why-questions with `cairn explain <decision-id>`. Continue a stopped run with `cairn run --resume <run-id>`.
+1. Read the repository's CLAUDE.md, CONTRIBUTING, and package or build files to find its test command and its required checks (lint, typecheck), plus any install step a fresh checkout needs. If a `cairn.toml` exists, it already says these. Without a test command, every result needs a person.
+2. Show the plan: `cairn plan "<task>" --json`. First show its checklist, one line per requirement, and which subtask covers each. Then list each wave with its subtasks, agents, and models. Show the plan's `commands` too: they come from cairn.toml and will run on the user's machine. Ask the user to confirm the checklist and the commands before going ahead; if a requirement is wrong or missing, reword the task and plan again.
+3. Run it in the background, since runs take minutes. Claude Code will ask the user to approve this command, so they see exactly which test and check commands will run: `cairn run "<task>" --test-cmd "<test command>" --check "<lint command>" --setup "<install command>" --draft-pr --json`. Omit flags that cairn.toml already sets. Add `--jira KEY` when the user names a ticket. Cairn works in its own git worktree, so the user's checkout is never touched. While it runs, show progress with `cairn log`.
+4. Report the checklist with each item done or missing, each subtask's verdict, cost, and decision ids, the run status, and the draft PR link. If the run stopped, say why and show `cairn show <run-id>`.
+5. Answer why-questions with `cairn explain <decision-id>`. To stop a run, use `cairn stop`; continue it with `cairn run --resume <run-id>`. If a person has reviewed a rejected subtask and accepts it, resume with `--accept <subtask-id>`. If connections fail, run `cairn doctor`.
 
-Do not edit files while a run is going. Never merge the draft or mark it ready for review unless the user asks.
+Never merge the draft or mark it ready for review unless the user asks.
 """
 
 
 def _install_skill(args: argparse.Namespace) -> int:
-    base = Path.home() if args.user else Path(args.repo)
+    base = Path(args.repo) if args.project else Path.home()
     target = base / ".claude" / "skills" / "cairn" / "SKILL.md"
+    for part in (target, *target.parents):
+        if part == base:
+            break
+        if part.is_symlink():
+            print(f"{part} is a symlink; refusing to write through it")
+            return 1
     if target.exists() and not args.force:
         print(f"{target} exists; pass --force to replace it")
         return 1
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(SKILL)
     print(f"wrote {target}. In Claude Code, type /cairn followed by the task.")
+    if args.project:
+        print("Commit it to share /cairn with everyone who works in this repository.")
     return 0
 
 
@@ -161,12 +307,15 @@ def main(argv: list[str] | None = None) -> int:
     demo.set_defaults(fn=_demo_cve)
 
     ver = sub.add_parser("verify-ledger", help="verify a ledger's hash chain")
-    ver.add_argument("db", nargs="?", default=".cairn/cairn.db")
+    ver.add_argument("--db", help="a ledger file; default: this repository's")
+    ver.add_argument("--repo", default=".")
+    ver.add_argument("--pubkey", help="the public key to check signatures with")
     ver.set_defaults(fn=_verify_ledger)
 
     ex = sub.add_parser("explain", help="explain one decision")
-    ex.add_argument("db", nargs="?", default=".cairn/cairn.db")
     ex.add_argument("decision_id")
+    ex.add_argument("--db", help="a ledger file; default: this repository's")
+    ex.add_argument("--repo", default=".")
     ex.set_defaults(fn=_explain)
 
     pl = sub.add_parser("plan", help="plan and route a task; launches nothing")
@@ -181,12 +330,30 @@ def main(argv: list[str] | None = None) -> int:
     rn.add_argument("--resume", metavar="RUN_ID")
     rn.add_argument("--repo", default=".")
     rn.add_argument("--test-cmd")
-    rn.add_argument("--budget-usd", type=float, default=5.0)
-    rn.add_argument("--jobs", type=int, default=2, help="read-only subtasks run side by side")
+    rn.add_argument("--budget-usd", type=float, help="spending cap in dollars (default 5); on resume, raises it")
+    rn.add_argument("--jobs", type=int, help="read-only subtasks run side by side (default 2)")
+    rn.add_argument("--check", action="append", metavar="CMD",
+                    help="another gate command, such as lint or typecheck; repeatable")
+    rn.add_argument("--setup", metavar="CMD", help="run once in the fresh worktree, such as an install")
+    rn.add_argument("--test-timeout", type=int, help="seconds for each gate command (default 1800)")
+    rn.add_argument("--pass-env", action="append", metavar="NAME",
+                    help="let tests and agents see this environment variable; repeatable")
+    rn.add_argument("--accept", action="append", metavar="SUBTASK",
+                    help="on resume: a person accepts this failed subtask (or 'acceptance')")
+    rn.add_argument("--jira", metavar="KEY", help="comment the outcome on this issue and link the PR")
+    rn.add_argument("--slack", action="store_true", help="post the outcome to Slack")
+    rn.add_argument("--slack-channel")
+    rn.add_argument("--confluence", metavar="SPACE", help="publish the run report in this space")
+    rn.add_argument("--quiet", action="store_true", help="no progress lines on stderr")
     rn.add_argument("--band", choices=["trivial", "small", "moderate", "large"])
-    rn.add_argument("--executor", choices=["claude", "stub"], default="claude")
-    rn.add_argument("--claude-bin", default="claude")
-    rn.add_argument("--job-timeout", type=int, default=1800)
+    if os.environ.get("CAIRN_DEV") == "1":  # for Cairn's own development and offline demos
+        rn.add_argument("--executor", choices=["claude", "stub"], default="claude")
+        rn.add_argument("--claude-bin", default="claude")
+    rn.add_argument("--no-sandbox", action="store_true",
+                    help="run agent-controlled code without a sandbox (not recommended)")
+    rn.add_argument("--test-network", action="store_true",
+                    help="let tests, checks, and agent commands reach the network")
+    rn.add_argument("--job-timeout", type=int, help="seconds for each agent session (default 1800)")
     rn.add_argument("--draft-pr", action="store_true",
                     help="when every wave passes, commit to a new branch and open a draft PR")
     rn.add_argument("--json", action="store_true")
@@ -196,16 +363,43 @@ def main(argv: list[str] | None = None) -> int:
     sh.add_argument("run_id", nargs="?")
     sh.add_argument("--repo", default=".")
     sh.add_argument("--json", action="store_true")
+    sh.add_argument("--db", help="a ledger file; default: this repository's")
     sh.set_defaults(fn=_show)
 
+    st = sub.add_parser("stop", help="end the current session and stop the run")
+    st.add_argument("--repo", default=".")
+    st.set_defaults(fn=_stop)
+
+    lg = sub.add_parser("log", help="progress of a run (latest by default)")
+    lg.add_argument("run_id", nargs="?")
+    lg.add_argument("--repo", default=".")
+    lg.set_defaults(fn=_log)
+
+    dr = sub.add_parser("doctor", help="check, read-only, that every connection works")
+    dr.add_argument("--repo", default=".")
+    dr.add_argument("--aws-profile")
+    dr.set_defaults(fn=_doctor)
+
+    dc = sub.add_parser("discover", help="list repositories, and with --aws the account")
+    dc.add_argument("--root", default=".")
+    dc.add_argument("--aws", action="store_true")
+    dc.add_argument("--aws-profile")
+    dc.add_argument("--aws-region")
+    dc.set_defaults(fn=_discover)
+
     sk = sub.add_parser("install-skill", help="add /cairn to Claude Code")
-    sk.add_argument("--user", action="store_true", help="install for all projects")
+    sk.add_argument("--project", action="store_true",
+                    help="install into this repository instead of for you only")
     sk.add_argument("--repo", default=".")
     sk.add_argument("--force", action="store_true")
     sk.set_defaults(fn=_install_skill)
 
     args = p.parse_args(argv)
-    return args.fn(args)
+    try:
+        return args.fn(args)
+    except CairnError as exc:
+        print(f"cairn: {exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import Callable, Optional, Protocol, runtime_checkable
 
 from ..errors import CairnError
+from ..retry import send_with_retry
 
 
 class GitHubError(CairnError):
@@ -215,7 +216,14 @@ def github_urllib_transport(request: HTTPRequest) -> dict:
     req = urllib.request.Request(
         request.url, data=data, headers=request.headers, method=request.method
     )
-    with urllib.request.urlopen(req) as resp:  # noqa: S310 - BYO transport, opt-in
+    return send_with_retry(request.method, lambda: _open(req))
+
+
+def _open(req) -> dict:
+    import json
+    import urllib.request
+
+    with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - BYO transport, opt-in
         return json.loads(resp.read().decode("utf-8"))
 
 

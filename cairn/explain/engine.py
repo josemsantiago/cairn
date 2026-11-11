@@ -83,7 +83,8 @@ def decisive_factors(record: DecisionRecord) -> list[str]:
 def _explain_unscored(record: DecisionRecord) -> str:
     """Gate, plan, and delivery records: say what each check found, not a ranking."""
     ids = record.outcome.external_ids
-    where = f" for subtask {record.subtask_id}" if record.subtask_id else ""
+    where = (" for the whole task" if record.subtask_id == "acceptance"
+             else f" for subtask {record.subtask_id}" if record.subtask_id else "")
     lines = [f"{record.verdict_token}{where}."]
     if record.decision_type is DecisionType.GATE:
         lines.append("Rule: one reject stops the work; a pass needs two passes from two "
@@ -92,6 +93,14 @@ def _explain_unscored(record: DecisionRecord) -> str:
             verdict = {1000: "pass", 500: "escalate", 0: "reject"}.get(c.score, str(c.score))
             reason = ids.get(f"reason:{c.option}", c.rejected_reason or "")
             lines.append(f"  {c.option} ({ids.get(f'family:{c.option}', '?')}): {verdict}. {reason}".rstrip())
+        items = sorted((int(k[5:]), v) for k, v in ids.items() if k.startswith("item:"))
+        if items:
+            lines.append("Checklist:")
+            for i, v in items:
+                status, where, text = (v.split(" | ", 2) + ["", ""])[:3]
+                lines.append(f"  [{i}] {text}: {status}" + (f" ({where})" if where else ""))
+        if ids.get("attempt", "1") != "1":
+            lines.append("This is the rework after the first attempt was rejected.")
         if ids.get("agent"):
             lines.append(f"Work by {ids['agent']} on {ids.get('model_used', '?')}, session "
                          f"{ids.get('session_id') or '?'}, cost ${float(ids.get('cost_usd', '0')):.2f}.")
@@ -100,7 +109,7 @@ def _explain_unscored(record: DecisionRecord) -> str:
             lines.append("Covers: " + ", ".join(c.option for c in record.candidates) + ".")
         for chk in (record.policy.checks if record.policy else []):
             lines.append(f"  {chk.name}: {chk.outcome}. {chk.detail}".rstrip())
-        extra = {k: v for k, v in ids.items() if not k.startswith(("family:", "reason:"))}
+        extra = {k: v for k, v in ids.items() if not k.startswith(("family:", "reason:", "item:"))}
         if extra:
             lines.append("Recorded: " + ", ".join(f"{k}={v}" for k, v in sorted(extra.items())) + ".")
     return "\n".join(lines)

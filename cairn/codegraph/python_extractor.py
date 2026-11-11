@@ -9,6 +9,7 @@ always has one.
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterable
 from pathlib import Path
 
 from .model import CodeGraph, Symbol
@@ -18,16 +19,19 @@ def _rel(path: Path, root: Path) -> str:
     return str(path.relative_to(root))
 
 
-def build_python_graph(root: str | Path) -> CodeGraph:
+def build_python_graph(root: str | Path, files: Iterable[str] | None = None) -> CodeGraph:
+    """`files`, relative to root, limits the graph, e.g. to what git tracks."""
     root = Path(root)
     graph = CodeGraph()
     parsed: list[tuple[str, ast.Module]] = []
+    paths = (sorted(root / f for f in files if f.endswith(".py")) if files is not None
+             else sorted(root.rglob("*.py")))
 
-    for path in sorted(root.rglob("*.py")):
+    for path in paths:
         rel = _rel(path, root)
         try:
             tree = ast.parse(path.read_text())
-        except (SyntaxError, UnicodeDecodeError):
+        except (SyntaxError, UnicodeDecodeError, OSError):
             continue
         parsed.append((rel, tree))
         graph.add_symbol(Symbol(f"module:{rel}", "module", path.stem, rel, 1))

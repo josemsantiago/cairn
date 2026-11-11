@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any, Callable, Optional, Protocol
 
 from ..durable import DurableRunner, idempotency_key
+from ..retry import http_transient, retry_call
 from ..govern import BudgetGuard, KillSwitch
 from ..ledger import Ledger
 from ..types import DecisionRecord, DecisionType, RetentionTier
@@ -139,7 +140,9 @@ class TriggerBus:
                 if self.budget is not None:
                     self.budget.charge(steps=1)
                 self._record(event, t.name)
-                return t.handle(event)
+                # The handler's own steps are journaled, so a retry replays what
+                # already happened and only repeats the step that failed.
+                return retry_call(lambda: t.handle(event), transient=http_transient)
 
             results.append(self.runner.step(key, _do))
         return results

@@ -30,3 +30,37 @@ class AwsReadOnly:
             "arn": identity["Arn"],
             "regions": sorted(regions),
         }
+
+
+@dataclass
+class AwsCli:
+    """The same read-only inventory through the AWS CLI, for machines without boto3.
+
+    Uses the CLI's own credential chain (SSO, profile, or role). Every command
+    is a fixed describe or get call; nothing here can change an account.
+    """
+    profile: Optional[str] = None
+    region: Optional[str] = None
+
+    def _run(self, *args: str) -> dict:
+        import json
+        import subprocess
+
+        argv = ["aws", *args, "--output", "json"]
+        if self.profile:
+            argv += ["--profile", self.profile]
+        if self.region:
+            argv += ["--region", self.region]
+        out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+        if out.returncode != 0:
+            raise RuntimeError((out.stderr or out.stdout).strip().splitlines()[-1:][0]
+                               if (out.stderr or out.stdout).strip() else f"aws exited {out.returncode}")
+        return json.loads(out.stdout or "{}")
+
+    def identity(self) -> dict:
+        return self._run("sts", "get-caller-identity")
+
+    def inventory(self) -> dict:
+        identity = self.identity()
+        regions = [r["RegionName"] for r in self._run("ec2", "describe-regions")["Regions"]]
+        return {"account": identity["Account"], "arn": identity["Arn"], "regions": sorted(regions)}

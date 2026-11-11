@@ -21,6 +21,7 @@ class Subtask:
     requires: tuple[str, ...] = ()
     files: tuple[str, ...] = ()
     band: str = "small"
+    covers: tuple[int, ...] = ()  # indexes into Plan.checklist
 
 
 @dataclass
@@ -29,6 +30,7 @@ class Plan:
     subtasks: list[Subtask]
     waves: list[list[str]]
     plan_hash: str
+    checklist: list[str] = field(default_factory=list)
 
     def to_json(self) -> dict:
         return {
@@ -36,13 +38,15 @@ class Plan:
             "subtasks": [asdict(s) for s in self.subtasks],
             "waves": self.waves,
             "plan_hash": self.plan_hash,
+            "checklist": self.checklist,
         }
 
     @staticmethod
     def from_json(data: dict) -> "Plan":
         subs = [Subtask(**{**s, "provides": tuple(s.get("provides", [])),
                            "requires": tuple(s.get("requires", [])),
-                           "files": tuple(s.get("files", []))})
+                           "files": tuple(s.get("files", [])),
+                           "covers": tuple(s.get("covers", []))})
                 for s in data["subtasks"]]
         return Plan(task=data["task"], subtasks=subs, waves=data["waves"],
-                    plan_hash=data["plan_hash"])
+                    plan_hash=data["plan_hash"], checklist=list(data.get("checklist", [])))

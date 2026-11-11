@@ -9,7 +9,7 @@ description = "Deterministic, explainability-first orchestrator for software-eng
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.10,<3",
-    "cryptography>=44,<51",  # >=50.0.1 fixes CVE-2026-69247 (PKCS#7 oracle; unused here)
+    "cryptography>=50.0.1,<51",  # 50.0.1 fixes CVE-2026-69247 (PKCS#7; unused here, floor kept current)
     "pyyaml>=6,<7",
 ]
 

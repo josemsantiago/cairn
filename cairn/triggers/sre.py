@@ -21,6 +21,7 @@ from ..durable import DurableRunner, idempotency_key
 from ..ledger import Ledger, ProvenanceGraph
 from ..router import RouteRequest, Router
 from ..security import quarantine
+from ..retry import http_transient, retry_call
 from ..types import (
     DecisionRecord, DecisionType, InputRef, PolicyCheck, PolicyRef, ProvEdgeKind,
     ProvNodeKind, RetentionTier, TrustLevel,
@@ -129,7 +130,9 @@ class SREHandler:
             evidence_nodes=(event_id,)))
         decisions.append(route.decision_id)
 
-        result = self.runner.step(idem + ":probe", lambda: self.probe(check))
+        # A probe that times out is retried before anything is declared breached.
+        result = self.runner.step(idem + ":probe",
+                                  lambda: retry_call(lambda: self.probe(check), transient=http_transient))
         assert_id = f"{run_id}:assert"
         self.prov.add_node(assert_id, ProvNodeKind.ASSERTION, run_id=run_id,
                            label=f"healthy={result['healthy']}", attrs=result)

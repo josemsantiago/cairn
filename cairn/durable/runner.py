@@ -43,12 +43,17 @@ class DurableRunner:
     already recorded replay from the journal; only new steps call fn.
     """
 
-    def __init__(self, journal_path: str = ":memory:") -> None:
+    def __init__(self, journal_path: str = ":memory:", guard: bool = False) -> None:
+        """With guard, a row is trusted only if it existed when this runner opened
+        the journal or this runner wrote it. A row that appears mid-run from
+        anywhere else, such as code under test forging a verdict, stops the run."""
         self.journal_path = journal_path
         self._db = sqlite3.connect(journal_path)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
         self._db.commit()
+        self._guard = guard
+        self._trusted = self.completed_keys() if guard else set()
 
     def close(self) -> None:
         self._db.close()
@@ -77,6 +82,7 @@ class DurableRunner:
                 "INSERT INTO steps (key, result_json) VALUES (?, ?)", (key, body)
             )
             self._db.commit()
+            self._trusted.add(key)
         except sqlite3.IntegrityError:
             # Another runner on the same journal recorded this key first;
             # its result is now the record of truth, not fn's fresh one.
@@ -91,7 +97,11 @@ class DurableRunner:
         row = self._db.execute(
             "SELECT result_json FROM steps WHERE key=?", (key,)
         ).fetchone()
-        return row["result_json"] if row is not None else None
+        if row is None:
+            return None
+        if self._guard and key not in self._trusted:
+            raise DurableError(f"journal row {key[:12]} was not written by this run; stopping")
+        return row["result_json"]
 
     def completed_keys(self) -> set[str]:
         """Keys already recorded in the journal."""

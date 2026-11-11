@@ -86,3 +86,21 @@ def test_bus_rejects_malformed_payload_without_raising():
     bus.register(FunctionTrigger("sre", lambda e: True, h.as_dict_handler()))
     (result,) = bus.dispatch(Event("cron", "s", "bad@1", payload={"bogus": 1}))
     assert result["action"] == "escalated"
+
+
+def test_a_probe_that_times_out_is_retried_before_declaring_a_breach(monkeypatch):
+    import time
+    monkeypatch.setattr(time, "sleep", lambda seconds: None)
+    h, jira, _ = _handler()
+    calls = []
+
+    def probe(check):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError("metrics query timed out")
+        return {"healthy": True, "metric": "p99_latency_ms", "detail": "within SLO"}
+
+    h.probe = probe
+    res = h.handle(_check())
+    assert len(calls) == 2
+    assert not any(c[0] == "create_subtask" for c in jira.calls), res
