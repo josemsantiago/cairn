@@ -91,9 +91,13 @@ Original scope:
 - Jira comments and PR links, Slack messages, Confluence run pages; `cairn.toml`.
 - Checked live end to end, including a crash and resume.
 
+Also done: `--sandbox container` (Podman or Docker) for the commands Cairn runs, with
+the repository's image, no network, no capabilities, and a read-only root.
+
 Next: a live run against real Jira, Confluence, and Slack workspaces; the signing key in
 a key manager; a model-backed decomposer behind the existing hook, with the coverage
-check kept; a bubblewrap run on Linux CI.
+check kept; a bubblewrap run on Linux CI; and, for the unattended CVE and SLO workflows,
+running each whole agent session in a throwaway container.
 
 ## Deferred deliberately
 

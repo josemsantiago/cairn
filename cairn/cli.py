@@ -178,6 +178,9 @@ def _run(args: argparse.Namespace) -> int:
         pass_env=list(args.pass_env or []),  # flags only: a variable is a credential until shown otherwise
         # A repository's file may not weaken containment: only your own flags can.
         sandbox=not args.no_sandbox, test_network=bool(args.test_network),
+        # A container is at least as strict as the OS sandbox, so the file may choose it.
+        sandbox_kind=args.sandbox or (cfg.get("sandbox") if cfg.get("sandbox") in ("auto", "container") else "auto"),
+        image=_pick(args, cfg, "image"),
         network_domains=list(cfg.get("network_domains", [])))
     progress = None if args.quiet else (lambda line: print(line, file=sys.stderr, flush=True))
     report = run_task(args.task, executor, args.repo, opts, resume=args.resume,
@@ -349,6 +352,9 @@ def main(argv: list[str] | None = None) -> int:
     if os.environ.get("CAIRN_DEV") == "1":  # for Cairn's own development and offline demos
         rn.add_argument("--executor", choices=["claude", "stub"], default="claude")
         rn.add_argument("--claude-bin", default="claude")
+    rn.add_argument("--sandbox", choices=["auto", "container"],
+                    help="auto: Seatbelt or bubblewrap; container: Podman or Docker with --image")
+    rn.add_argument("--image", help="container image for --sandbox container (default: .devcontainer)")
     rn.add_argument("--no-sandbox", action="store_true",
                     help="run agent-controlled code without a sandbox (not recommended)")
     rn.add_argument("--test-network", action="store_true",

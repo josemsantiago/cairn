@@ -54,6 +54,9 @@ def checks(repo: str = ".", aws_profile: Optional[str] = None,
     rows.append(("sandbox", OK if found else FAILED,
                  {"seatbelt": "sandbox-exec (macOS)", "bwrap": "bubblewrap (Linux)"}.get(found)
                  or "install bubblewrap; without a sandbox, runs need --no-sandbox"))
+    rt = sandbox.runtime()
+    rows.append(("container", OK if rt else MISSING,
+                 f"{rt} available for --sandbox container" if rt else "optional: Podman or Docker for --sandbox container"))
 
     if shutil.which("gh"):
         code, text = _cmd("gh", "auth", "status")

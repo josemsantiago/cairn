@@ -186,3 +186,44 @@ def test_slack_text_cannot_ping_a_channel_or_disguise_a_link():
 def test_more_kinds_of_secret_file_are_recognised(path):
     from cairn.run.orchestrate import _SECRET_FILE
     assert _SECRET_FILE.search(path)
+
+
+def _image_present(image):
+    rt = sandbox.runtime()
+    return bool(rt) and subprocess.run([rt, "image", "inspect", image], capture_output=True).returncode == 0
+
+
+needs_container = pytest.mark.skipif(not _image_present("python:3.11-slim"),
+                                     reason="no container runtime with python:3.11-slim locally")
+
+
+def test_a_container_gets_only_the_worktree_and_no_way_out(tmp_path):
+    pol, data, work = _policy(tmp_path)
+    box = sandbox.Container("img:1", "docker", gitdir=str(tmp_path / "repo.git"))
+    args = sandbox.container_args(pol, box, {"GH_TOKEN": "x"}, "cairn-t")
+    mounts = [args[i + 1] for i, a in enumerate(args) if a == "-v"]
+    assert {"--read-only", "--rm"} <= set(args) and args[args.index("--network") + 1] == "none"
+    assert not any(str(data) in m or str(Path.home()) + ":" in m or "docker.sock" in m for m in mounts)
+    assert f"{sandbox._real(str(work / '.git'))}:{sandbox._real(str(work / '.git'))}:ro" in mounts
+
+
+@needs_container
+def test_a_run_in_a_container_passes_and_cannot_see_your_keys(repo):
+    report = run_task(TASK, StubExecutor(), str(repo),
+                      RunOptions(test_cmd="python -c pass", sandbox_kind="container", image="python:3.11-slim"))
+    assert report["status"] == "passed" and report["sandbox"] == "container", report["reason"]
+
+
+def test_no_process_outlives_the_command_that_started_it(tmp_path):
+    from cairn.run.claude_code import run_group
+    pidfile = tmp_path / "child.pid"
+    run_group(["sh", "-c", f"sleep 60 & echo $! > {pidfile}"], cwd=str(tmp_path), env={"PATH": "/bin:/usr/bin"},
+              timeout=30)
+    pid = int(pidfile.read_text())
+    import os
+    import time
+    time.sleep(0.2)
+    alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+    if alive:
+        os.kill(pid, 9)
+    assert not alive, "a background child kept running after its command finished"

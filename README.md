@@ -1,192 +1,208 @@
 # Cairn
 
-A deterministic, explainability-first orchestrator for software-engineering agents.
+**Coordinated Agents with Inspectable, Replayable Nodes.** An orchestrator you call
+from Claude Code. Its own code, not the AI model, decides what each agent does, so
+every run can be reproduced, audited, and explained.
 
-Cairn is a successor to [leerie](https://github.com/enricai/leerie). leerie's core
-instinct is right — the program owns control flow, the model only writes at nodes —
-and Cairn keeps it. What Cairn adds is the part leerie leaves out: a queryable record
-of *why* every decision was made, a real router, model portability, scheduled and
-event-driven work, and a security boundary that assumes the agent is holding
-untrusted input.
+You type `/cairn fix the login bug, update docs, write a test`. Cairn turns that into
+a checklist you confirm, plans and routes the work, runs each piece as its own
+sandboxed Claude Code session, has your tests and an independent reviewer check every
+result, and delivers a draft pull request with a signed record of every decision.
+A person always reviews and merges.
 
-The name is the point. A cairn is an append-only stack of stones that marks a path.
-The decision ledger is exactly that, and it is the product.
+Created by Jose Santiago Echevarria as part of their research work. Licensed for use
+by AidFinder; any other use requires a license agreement. See
+[Authorship and license](#authorship-and-license).
+
+---
+
+## Quick start
+
+```bash
+pip install -e .            # Python 3.11+
+cairn install-skill         # adds /cairn to Claude Code for you (--project for the repository)
+gh auth login               # for draft pull requests
+cairn doctor                # checks claude, git, gh, the sandbox, AWS, Jira, Confluence, Slack
+```
+
+Then, in Claude Code, inside a git repository:
+
+```
+/cairn fix the login bug, update docs, write a test
+```
+
+Claude Code shows the plan, its checklist, and the commands it will run, asks you to
+confirm, starts the run in the background, and reports back with the result and the
+link to the draft.
+
+## What happens when you type /cairn
+
+| Step | What happens | What is saved |
+|---|---|---|
+| 1. Plan | The task becomes a checklist, one line per requirement in your words. Each requirement maps to exactly one subtask, or the plan stops. Subtasks are ordered into waves. | The plan and checklist, in the plan cache and the ledger |
+| 2. Size and route | Each subtask's reach is estimated from the repository, and the routing rules pick an agent and a model. | A signed route decision with every candidate and score |
+| 3. Write | Each subtask runs as its own `claude -p` session in the run's git worktree, with only the tools its agent is allowed. | The session's result in the journal |
+| 4. Check | Your tests and checks, plus a read-only reviewer session, must agree. A reject gets one rework with the reasons; a second goes to a person. | A signed gate decision with each verdict and reason |
+| 5. Accept | After the last wave, a final gate checks every checklist item against the whole change, and the tests run once more. | A signed gate decision per run |
+| 6. Deliver | The exact tree that was tested and reviewed is committed to `cairn/<run-id>` and, with `--draft-pr`, opened as a draft against your branch. | A signed delivery decision |
+| 7. Report | Claude Code shows the verdicts, cost, and decision ids; Jira, Slack, and Confluence get the outcome if configured. | Nothing new |
+
+Your checkout and your Claude Code session are never touched: each run works in its
+own worktree. Uncommitted changes in your checkout are not part of a run.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/cairn <task>` | In Claude Code: plan, confirm, run, report |
+| `cairn plan "<task>" [--json]` | Checklist, subtasks, waves, agents, models, sizes, and commands. Launches nothing |
+| `cairn run "<task>" --test-cmd CMD` | Plan, route, launch, check, record, and deliver |
+| `  --check CMD`, `--setup CMD` | More gate checks such as lint or typecheck; an install step for the fresh worktree |
+| `  --draft-pr`, `--jira KEY`, `--slack`, `--confluence SPACE` | Deliver and report |
+| `  --budget-usd 5`, `--band B` | The run's cost cap, retries included; a size override |
+| `  --sandbox container --image IMG` | Run the gate commands in a container instead of the OS sandbox |
+| `cairn log` / `cairn stop` | Progress so far; end the current session and stop |
+| `cairn run --resume ID [--accept s1]` | Continue a stopped run; a person may accept a rejected subtask |
+| `cairn show [ID]` / `cairn explain ID` | A run's decisions; why one was made, in plain words |
+| `cairn verify-ledger [--pubkey F]` | Re-check every hash and signature |
+| `cairn doctor` / `cairn discover --aws` | Check every connection; list repositories and the AWS account, read-only |
+
+Every command takes `--repo DIR`.
+
+## Configuration
+
+Settings a team shares go in `cairn.toml` at the repository root. Flags win over the
+file. A full example is in [`examples/cairn.toml`](examples/cairn.toml).
+
+```toml
+[run]
+test_cmd = "pnpm test"
+checks = ["pnpm run typecheck", "pnpm run lint"]
+setup = "pnpm install --frozen-lockfile"
+draft_pr = true
+
+[notify]
+slack = true
+confluence_space = "ENG"
+```
+
+Tokens never go in the file; they come from your environment. The file cannot turn
+the sandbox off, open the network, or pass environment variables to agent code; only
+your own flags can. `cairn plan` shows the commands the file sets before you approve
+a run.
+
+## Connections
+
+| Service | How Cairn signs in | What Cairn does |
+|---|---|---|
+| Claude Code | Your Claude Code login, or Bedrock with your AWS settings | Runs one headless session per subtask and per review |
+| GitHub | `gh auth login` | Pushes `cairn/<run-id>` and opens a draft pull request. Never merges |
+| Jira | `ATLASSIAN_URL`, `ATLASSIAN_EMAIL`, `ATLASSIAN_API_TOKEN` | Comments the outcome and checklist, links the pull request |
+| Confluence | The same Atlassian token | Publishes a page per run outcome with every gate's explanation |
+| Slack | `SLACK_WEBHOOK_URL`, or `SLACK_BOT_TOKEN` with a channel | Posts one message per outcome |
+| AWS | Your AWS CLI or SDK credentials, including SSO | Read-only account discovery; Bedrock for Claude when you use it |
+
+Agents never see these tokens. Rate limits are retried with backoff on every call; a
+write is never repeated after a server error, so nothing posts twice, and every notice
+is keyed by run and outcome so a resumed run does not post again.
+
+## Sandboxes: which to use when
+
+An agent that can edit a repository and run its tests can run any code it likes, so
+Cairn contains that code instead of trusting a narrower rule. The agents' own sessions
+always run their commands in Claude Code's sandbox. The commands Cairn runs itself
+(tests, checks, setup) run in one of these:
+
+| Sandbox | Use it for | Why |
+|---|---|---|
+| Seatbelt (`sandbox-exec`) | Everyday runs on a Mac (the default) | Instant, no image, your installed tools |
+| bubblewrap | Everyday runs on Linux (the default) | The same, and the mechanism Claude Code uses for agent commands |
+| Container (Podman or Docker) | Matching CI, CI and shared build machines, a VM boundary on a Mac, unattended runs | A pinned toolchain from the repository's image, resource limits, a read-only root |
+
+Every sandbox applies the same policy: writes only to the run's worktree, temp folders,
+and Cairn's own cache; no reading your credentials, tokens, shell history, `.env`
+files, or Cairn's state; no network and no local sockets unless you pass
+`--test-network`. A self-test must fail to read Cairn's state before a run starts.
+Without a sandbox, a run refuses to start unless you pass `--no-sandbox`. Podman is
+preferred over Docker because it runs without a root daemon; with Docker, Cairn never
+mounts the Docker socket, your home folder, or its state into the container.
+
+What else protects the run, and what it does not protect against, is in
+[SECURITY.md](SECURITY.md).
+
+## Explainability
+
+Every decision (plan, route, gate, delivery) is written as one row before the action
+it allows, hash-chained to the row before it and signed with an Ed25519 key kept
+outside the repository.
+
+```bash
+cairn show                          # a run's decisions in order
+cairn explain run-7f3a:route:s2:1   # why, in plain words, from the stored numbers
+cairn verify-ledger                 # every hash and signature, plus the key's fingerprint
+```
+
+An explanation is filled from the stored numbers by a fixed template, never written by
+a model, so it cannot drift from the decision. A factor is called decisive only if,
+without it, the winner would lose its lead.
 
 ## What Cairn claims, stated honestly
 
-The hardest thing to get right here is not the engineering — it's not overselling it.
-So, precisely:
-
-- **The control plane is deterministic; the model is not.** Scheduling, routing, gates,
-  and merges are pure functions of their inputs and the policy version. The same plan
-  always schedules into the same waves; the same request under the same policy always
-  routes the same way. What a model returns at a node is *captured and replayed*, never
-  regenerated — that gives you reproducibility of a recorded run, which is a different
-  and weaker thing than making a fresh run on a novel task deterministic. Cairn does not
-  pretend to the latter (over a hosted API you don't control batching, so bit-identical
-  model output isn't available anyway).
-
-- **Explanations are faithful to the policy layer, not to a model's hidden reasoning.**
-  Every routing and gate decision is rendered from the integer scores that actually
-  drove it — by a template, with no LLM narration step. "Decisive factors" are computed
-  by ablation: a factor is decisive if zeroing it erases the winner's lead, which is a
-  counterfactual you can check. A separate auditor verifies that claim by intervention.
-  This is sound because the decision function is deterministic; it says nothing about a
-  model's internals, and it doesn't claim to.
-
-- **Untrusted input is contained architecturally, not trusted behaviorally.** Triggers
-  read Jira tickets, GitHub issues, and CVE advisories — attacker-controlled text — while
-  agents can write branches and PRs. That is the lethal trifecta. Cairn quarantines
-  external text, and any flow carrying it is review-gated by default; world-changing
-  verbs (merge, deploy, delete, install) are never autonomous.
+- **The control plane is deterministic; the model is not.** Scheduling, routing,
+  gating, and delivery are pure functions of their inputs and the policy version. What
+  a model returns is captured and replayed on resume, never regenerated. That gives
+  you reproducibility of a recorded run, which is weaker than making a fresh run
+  deterministic, and Cairn does not claim the latter.
+- **Explanations are faithful to the policy layer, not to a model's reasoning.** They
+  explain why Cairn chose an agent or passed a gate, not why a model wrote what it wrote.
+- **Containment is structural.** Outside text never decides what runs, agent code runs
+  sandboxed, and merge, deploy, delete, and install always need a person. Detection
+  (quarantine) is a tripwire on top, not the protection.
+- **The routing margin is an escalation signal, not a probability.**
 
 ## Architecture
 
-The heart (`cairn/`):
+`cairn/` is plain Python with three core dependencies (pydantic, cryptography, PyYAML).
 
-- `canon` — canonical serialization + content hashing. Refuses floats; the ledger's
-  tamper-evidence depends on stable bytes.
-- `graph` — a typed graph and a deterministic scheduler (Kahn waves, Tarjan cycle
-  detection). Ported from leerie's soundest idea.
-- `ledger` — the append-only, hash-chained decision store. Queryable by run/subtask/
-  node/trace. Sensitive payloads are encrypted per-record and can be *shredded* (delete
-  the key) without breaking the chain — an audit trail that still honors erasure.
-- `router` — rules-first, versioned policy. Scores candidates on integer sub-scores and
-  records candidates, margin, and rule version. No learned classifier: routing is a cost
-  and permission lever, and the evidence says a learned router barely beats the best
-  single model on quality.
-- `explain` — deterministic explanation rendering + an intervention-based faithfulness
-  auditor.
+| Area | Modules |
+|---|---|
+| Decide | `planner` (checklist, subtasks, waves, plan cache), `router` (versioned policy, integer scores), `codegraph` (Python call graph), `run/sizing` (reach from git, any language) |
+| Execute | `run` (Claude Code executor, run loop, sandbox, state, notifications), `verify` (fail-closed gate), `security` (autonomy rules, quarantine, capabilities), `retry`, `govern` (budget, kill switch) |
+| Record | `ledger` (signed hash chain, provenance graph, erasure), `durable` (journal and replay), `explain` (templates, faithfulness audit), `memory`, `observe` (OpenTelemetry spans) |
+| Connect | `integrations` (GitHub, Jira, Slack, Confluence), `triggers` (cron and webhooks, the CVE and SLO workflows), `discover` (repositories, AWS), `providers` (Anthropic, OpenAI, Bedrock), `doctor` |
 
-The modules around it: `providers` (one interface over Anthropic / OpenAI / Bedrock /
-a deterministic stub, BYO key), `security` (quarantine, capability manifests, autonomy
-enforcement), `verify` (a dense, fail-closed gate that reads verdict tokens from
-heterogeneous verifiers), `style` (deterministic prose and test-smell linting),
-`durable` (a journaled step runner — replay, swappable for Temporal; a guarded mode
-refuses rows it did not write), `integrations` (GitHub and Jira behind ports, draft-only
-for security writes, plus Slack and Confluence for run reports), `retry` (one backoff
-policy for every transient failure), `run` (the Claude Code executor, the run loop,
-sizing, sandboxing, state, and notifications), `doctor` (read-only connection checks),
-`triggers` (the trigger/
-event bus with cron, plus the SRE-cron and CVE-to-branch flows), `govern` (budget
-ceilings + kill switch), `codegraph` (a Python code knowledge graph with blast-radius),
-`planner` (classify → decompose → schedule, with a plan cache), `memory` (run outcomes
-feeding routing, with a staleness guard), `observe` (typed OTel-GenAI decision spans),
-`discover` (read-only inventory of repositories and, through boto3 or the AWS CLI, the
-AWS account), and `eval` (determinism, cost, and injection red-team meters).
+State lives outside the repository in `~/.local/state/cairn/<repo>-<hash>/`, readable
+only by you (`CAIRN_STATE_DIR` moves it): the ledger, journal, plan cache, memory,
+signing key, run logs, worktrees, and cache. Design decisions and their reasons are in
+[docs/DECISIONS.md](docs/DECISIONS.md), the research behind them in
+[docs/RESEARCH.md](docs/RESEARCH.md), and what is next in
+[docs/ROADMAP.md](docs/ROADMAP.md).
 
-## Status
-
-Phases 0–3 of the roadmap are implemented and tested (the spine, the CVE and SRE
-triggers with guardrails, the code knowledge graph and planner, and memory +
-observability), plus `cairn run`, which executes planned waves through sandboxed
-headless Claude Code sessions with retries, one rework per rejected subtask, a final
-checklist gate, and delivery as a draft pull request. It was checked live end to end on
-a small repository, including a crash and resume. Jira, Slack, and Confluence clients
-are tested against fakes; a live run against real Atlassian and Slack workspaces is
-next. What remains beyond that is infrastructure and evidence, not core design:
-key-manager storage for the signing key, swapping the journaled runner for Temporal and
-SQLite for a graph DB (both behind ports), and evaluation against SWE-bench Pro. See
-`docs/ROADMAP.md`, `docs/DECISIONS.md`, and `docs/RESEARCH.md`.
-
-## Using Cairn from Claude Code
+## Development
 
 ```bash
-pip install -e .
-cairn install-skill        # adds /cairn for you; --project installs it into the repository
-cairn doctor               # read-only check of claude, git, gh, the sandbox, AWS, Jira, Confluence, Slack
-```
-
-In Claude Code, type `/cairn fix the login bug, update docs, write a test`. Claude Code
-shows Cairn's plan and its checklist (one line per requirement), asks you to confirm,
-then starts the run in the background and reports back. You approve the `cairn run`
-command itself, so you see exactly which test and check commands will run.
-
-```bash
-cairn plan "<task>" --json                     # checklist, subtasks, waves, agents, models; launches nothing
-cairn run "<task>" --test-cmd "pytest -q" --draft-pr     # plan, route, launch, check, deliver
-cairn log [run-id]                             # progress so far
-cairn stop                                     # end the current session and stop
-cairn run --resume <run-id> [--accept s1]      # continue; a person may accept a rejected subtask
-cairn show [run-id]                            # the run's decisions in order
-cairn explain <decision-id>                    # why one decision was made
-cairn verify-ledger                            # re-check every hash and signature
-```
-
-Settings a team shares go in `cairn.toml` at the repository root (see
-`examples/cairn.toml`): the test command, extra checks such as lint and typecheck, a
-setup step such as `pnpm install --frozen-lockfile`, the budget, and where to report.
-Flags win over the file. Tokens never go in the file; they come from the environment.
-
-What a run does:
-
-- **Plans.** The task becomes a checklist, one line per requirement in your words. Each
-  requirement maps to exactly one subtask, or the plan stops before anything runs. Each
-  subtask's size is estimated from the repository (files that mention the names it
-  uses, and for Python, how far the call graph reaches), which picks the model.
-- **Works in its own worktree.** The run gets branch `cairn/<run-id>` cut from your
-  current commit, in a git worktree outside your checkout, so your checkout and your
-  Claude Code session are never touched. Uncommitted changes are not part of the run.
-- **Launches each subtask as `claude -p`** with the routed model, your agent's
-  instructions plus the repository's CLAUDE.md (read once from the starting commit),
-  only your own user settings, no MCP connectors, `--permission-mode dontAsk`, edits
-  scoped to the worktree, and Bash limited to the test and check commands.
-- **Gates each subtask** with your test command and checks plus a read-only reviewer
-  session, which must agree. A reject gets one rework with the reasons; a second reject
-  stops the run for a person. Test results are cached by tree, so an unchanged tree is
-  never re-tested. After the last wave, a final gate checks every checklist item
-  against the whole change.
-- **Delivers.** On a full pass the work is committed to its branch; with `--draft-pr`
-  it is pushed and opened as a draft against the branch you started from. A change to
-  CI, hooks, or agent settings is committed but not pushed: a person reviews and pushes
-  it. Merging always waits for a person.
-- **Retries what is transient.** Overloaded or rate-limited sessions, GitHub and Jira
-  rate limits, and network errors on push are retried with exponential backoff and
-  jitter, up to three tries, each charged to the budget. If they persist the run stops
-  without recording the failed step, so `--resume` tries it again.
-- **Reports** with `--jira KEY` (a comment and a link to the PR), `--slack`, and
-  `--confluence SPACE` (a page with every gate's explanation). Each outcome is posted
-  once, even across resumes.
-
-## What contains the agents
-
-An agent that can edit a repository and run its tests can run any code it likes, so
-Cairn contains that code rather than trusting a narrower rule:
-
-- Cairn's state lives outside the repository, in `~/.local/state/cairn/<repo>-<hash>/`
-  (mode 0700; `CAIRN_STATE_DIR` moves it): the ledger, journal, plan cache, memory,
-  signing key, and run logs.
-- Agent sessions run their Bash in Claude Code's sandbox; the test, check, and setup
-  commands run in the OS sandbox (`sandbox-exec` on macOS, bubblewrap on Linux). Both
-  refuse reads of `~/.ssh`, `~/.aws`, gh and cloud logins, token files, shell history,
-  untracked secret files such as `.env`, and Cairn's state; writes go only to the
-  worktree, temp folders, and Cairn's own cache folder (never the shared caches in your
-  home, where a planted file would run the next time you use that tool); the worktree's
-  `.git` link and Cairn's state cannot be written; there is no network and no local
-  socket (Docker, DNS) unless you pass `--test-network`. Paths reach the sandbox as
-  parameters, and a self-test must fail to read Cairn's state before a run starts.
-  Without a sandbox, a run refuses to start unless you pass `--no-sandbox`.
-- Sessions and commands get an allowlisted environment, without your GitHub, Jira,
-  Slack, or AWS tokens; only your own `--pass-env` flags add to it, never `cairn.toml`.
-  Cairn's own git and gh calls are pinned to the git folder recorded when the worktree
-  was created, run no hooks or filesystem monitors, and stop if the `.git` link changes.
-- The journal refuses any row it did not write itself during the run, so code under
-  review cannot forge a verdict. What is committed must be the exact tree that was
-  tested and reviewed, so a process a test leaves behind cannot add a file afterwards;
-  every command's process group ends with it.
-- The reviewer sees the change with `--text`, inside a fence with a random id, so a
-  `.gitattributes` line or a fake closing tag cannot hide or end it. A change too big
-  for one review goes to a person.
-
-See `SECURITY.md` for what this does and does not protect against.
-
-## Running the tests
-
-```bash
-python3.11 -m venv --system-site-packages .venv
-.venv/bin/pip install -e .
+python3.11 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
 .venv/bin/python -m pytest
 ```
 
-The suite never calls a model; a fake `claude` and stub clients stand in. The sandbox
-tests run where `sandbox-exec` or `bwrap` exists and are skipped elsewhere.
+The suite never calls a model; a fake `claude` and stub clients stand in. Sandbox tests
+run where `sandbox-exec`, `bwrap`, or a container runtime with `python:3.11-slim` is
+present, and are skipped elsewhere. One test enforces the project's own writing-style
+rules on its documentation.
+
+## Authorship and license
+
+Cairn was created by **Jose Santiago Echevarria** as part of their research work on
+deterministic, auditable orchestration of AI coding agents. See [AUTHORS.md](AUTHORS.md).
+
+Copyright (c) 2026 Jose Santiago Echevarria. All rights reserved. AidFinder is licensed
+to use, copy, and modify Cairn for its internal purposes under the terms in
+[LICENSE](LICENSE). Any other use, including by any other person or organization,
+redistribution, or offering Cairn as a service, requires a separate written license
+agreement with the author.
+
+## Acknowledgements
+
+Wave scheduling over capability tags follows an idea from leerie. The research Cairn
+draws on is cited in [docs/RESEARCH.md](docs/RESEARCH.md).

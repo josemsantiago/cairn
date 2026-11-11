@@ -8,7 +8,15 @@ runs sandboxed:
 - Agent sessions: Claude Code's own sandbox for Bash, plus Read and Edit deny
   rules for the same paths, set per session with --settings.
 - The test, check, and setup commands Cairn runs itself: the OS sandbox,
-  Seatbelt (sandbox-exec) on macOS and bubblewrap on Linux.
+  Seatbelt (sandbox-exec) on macOS and bubblewrap on Linux, or, when chosen, a
+  container (Podman or Docker) built from the repository's image.
+
+Which to use: the OS sandbox for everyday runs on a developer's machine (instant,
+no image, the tools you already have, the same mechanism Claude Code uses for the
+agents' own commands). A container when results must match CI, on CI and shared
+build machines, or on a Mac when you want a VM boundary instead of Seatbelt. A
+container covers the commands Cairn runs; the agents' sessions keep Claude Code's
+own sandbox either way.
 
 One policy for both:
 - Writes go only to the run's worktree, temp folders, and Cairn's own per-repository
@@ -31,7 +39,6 @@ import os
 import platform
 import shutil
 import subprocess
-import sys
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -45,6 +52,35 @@ SECRET_PATHS = (".ssh", ".aws", ".config/gh", ".netrc", ".gnupg", ".docker", ".k
                 "Library/Keychains", ".claude.json", ".claude/.credentials.json", ".zsh_history",
                 ".bash_history", ".python_history", ".node_repl_history", ".psql_history",
                 ".config/op", ".password-store", ".vault-token", ".terraform.d")
+
+
+@dataclass(frozen=True)
+class Container:
+    image: str
+    runtime: str  # "podman" or "docker"
+    gitdir: str = ""  # the repository's git folder, mounted read-only so tests can use git
+
+
+def runtime() -> str:
+    """Podman first: rootless and daemonless, so the container has no root daemon behind it."""
+    return next((r for r in ("podman", "docker") if shutil.which(r)), "")
+
+
+def devcontainer_image(repo: str) -> str:
+    """The image named in the repository's .devcontainer, if it names one directly."""
+    import re
+
+    for name in (".devcontainer/devcontainer.json", ".devcontainer.json"):
+        path = Path(repo) / name
+        if path.is_file():
+            text = re.sub(r"(?m)^\s*//.*$", "", path.read_text())
+            try:
+                image = json.loads(text).get("image", "")
+            except ValueError:
+                continue
+            if image:
+                return image
+    return ""
 
 
 class SandboxUnavailable(CairnError):
@@ -146,10 +182,44 @@ def bwrap_args(policy: Policy) -> list[str]:
     return args + ["--chdir", policy.work, "--"]
 
 
-def wrap(argv: list[str], policy: Policy, mode: str) -> list[str]:
-    """argv run inside the sandbox. mode is kind(), or "off" when the run opted out."""
+def container_args(policy: Policy, box: Container, env: dict, name: str) -> list[str]:
+    """A throwaway container: no network, no capabilities, read-only root, your user id,
+    and only the worktree, Cairn's cache, and (read-only) the git folder mounted. Never
+    your home folder, never Cairn's state, never the container runtime's socket."""
+    args = [box.runtime, "run", "--rm", "--name", name, "--read-only",
+            "--tmpfs", "/tmp:rw,exec,size=2g", "--cap-drop", "ALL",
+            "--security-opt", "no-new-privileges", "--pids-limit", "2048",
+            "--network", "bridge" if policy.network else "none",
+            "-v", f"{_real(policy.work)}:{_real(policy.work)}:rw", "-w", _real(policy.work)]
+    if box.runtime == "podman":
+        args += ["--userns", "keep-id"]
+    else:
+        args += ["--user", f"{os.getuid()}:{os.getgid()}"]
+    if policy.cache:
+        Path(policy.cache).mkdir(parents=True, exist_ok=True)
+        args += ["-v", f"{_real(policy.cache)}:{_real(policy.cache)}:rw"]
+    for path in policy.protect:
+        if os.path.isfile(path) and _real(path).startswith(_real(policy.work)):
+            args += ["-v", f"{_real(path)}:{_real(path)}:ro"]  # the worktree's .git link
+    if box.gitdir:
+        args += ["-v", f"{_real(box.gitdir)}:{_real(box.gitdir)}:ro"]
+    for key in sorted(env):  # values come from the runtime's own environment, not argv
+        args += ["-e", key]
+    return [*args, "-e", "HOME=/tmp", "-e", "TMPDIR=/tmp", box.image]
+
+
+def wrap(argv: list[str], policy: Policy, mode: str, box: "Container | None" = None,
+         env: "dict | None" = None, name: str = "") -> list[str]:
+    """argv run inside the sandbox. mode is kind(), "container", or "off" when the run opted out."""
     if mode == "off":
         return argv
+    if mode == "container":
+        if box is None:
+            raise SandboxUnavailable("the container sandbox needs an image")
+        skip = {"HOME", "TMPDIR", "PATH", "PWD", "SHELL", "USER", "LOGNAME", "XDG_RUNTIME_DIR",
+                "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "CONTAINER_HOST"}
+        return [*container_args(policy, box, {k: v for k, v in (env or {}).items() if k not in skip},
+                                name or f"cairn-{os.getpid()}"), *argv]
     if mode == "seatbelt":
         profile, flags = seatbelt(policy)
         return ["sandbox-exec", "-p", profile, *flags, *argv]
@@ -185,8 +255,12 @@ def session_settings(policy: Policy, sandboxed: bool) -> str:
     return json.dumps(settings)
 
 
-def resolve(required: bool) -> str:
-    """The sandbox to use: kind(), or "off" only when the run opted out."""
+def resolve(required: bool, prefer: str = "auto") -> str:
+    """The sandbox to use: "container" when asked for, else kind(); "off" only when opted out."""
+    if prefer == "container":
+        if not runtime():
+            raise SandboxUnavailable("--sandbox container needs Podman or Docker")
+        return "container"
     found = kind()
     if found:
         return found
@@ -197,14 +271,16 @@ def resolve(required: bool) -> str:
     return "off"
 
 
-def self_test(policy: Policy, mode: str, secret: str) -> None:
-    """Fail closed unless the sandbox really hides `secret` and blocks writing beside it."""
+def self_test(policy: Policy, mode: str, secret: str, box: "Container | None" = None) -> None:
+    """Fail closed unless the sandbox really hides `secret` from the commands it runs."""
     if mode == "off":
         return
-    probe = ("import sys\nfor p in sys.argv[1:]:\n    try:\n        open(p).read()\n"
-             "        print('LEAK', p)\n    except OSError:\n        pass\n")
-    argv = wrap([sys.executable, "-c", probe, secret, str(HOME / ".ssh" / "config")], policy, mode)
-    out = subprocess.run(argv, cwd=policy.work, capture_output=True, text=True, timeout=60)
+    probe = 'for p in "$@"; do cat "$p" >/dev/null 2>&1 && echo "LEAK $p"; done; echo PROBED'
+    argv = wrap(["sh", "-c", probe, "sh", secret, str(HOME / ".ssh" / "config")], policy, mode, box)
+    out = subprocess.run(argv, cwd=policy.work, capture_output=True, text=True, timeout=300)
+    if "PROBED" not in out.stdout:
+        raise SandboxUnavailable(f"the {mode} sandbox could not run its self-test: "
+                                 f"{(out.stderr or out.stdout).strip()[-200:]}")
     if "LEAK" in out.stdout:
         raise SandboxUnavailable(f"the {mode} sandbox did not hide Cairn's state on this machine; "
                                  "refusing to run")

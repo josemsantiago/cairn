@@ -167,3 +167,13 @@ blocked report, or a failing test is not: trying again would spend money and hid
 signal. A rejected subtask gets one rework with the reasons, then a person decides.
 A step that keeps failing is not recorded, so resuming the run tries it again. HTTP
 writes are retried only on a rate limit, so a comment never posts twice.
+
+## D19 — Two sandboxes, chosen by where the run happens
+
+The OS sandbox (Seatbelt, bubblewrap) is the default: instant, no image, the tools
+already installed, and the same mechanism Claude Code uses for the agents' own
+commands. A container (Podman first, since it has no root daemon) is the choice when
+results must match CI, on shared build machines, or on a Mac for a VM boundary. It
+covers the commands Cairn runs; agent sessions keep Claude Code's sandbox. The
+container never gets the runtime's socket, the home folder, or Cairn's state, which a
+review showed is how a container stops being a sandbox.

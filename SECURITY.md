@@ -22,7 +22,9 @@ being judged influence the judgment, or reach anything it should not?
 ## What it does not protect against
 
 - **No sandbox.** If you pass `--no-sandbox`, agent code runs with your full access.
-  Without `sandbox-exec` (macOS) or bubblewrap (Linux), runs refuse to start otherwise.
+  Without `sandbox-exec` (macOS), bubblewrap (Linux), or `--sandbox container`, runs
+  refuse to start otherwise. A container shares the host kernel on Linux; for code you
+  have no reason to trust at all, run Cairn itself inside a VM.
 - **Your own allow rules.** Sessions load your user settings, so a broad allow rule of
   yours widens what agents may run, inside the sandbox.
 - **Network you allow.** `--test-network` lets agent code reach the network.
@@ -43,5 +45,5 @@ Each is fixed, and each exploit is now a test that must stay blocked
 
 ## Reporting a problem
 
-Report a vulnerability privately to the maintainers rather than in a public issue.
+Report a vulnerability privately to the author, Jose Santiago Echevarria, rather than in a public issue.
 Include the version, the command, and the smallest repository that reproduces it.

@@ -1,0 +1,39 @@
+Cairn Research License
+
+Copyright (c) 2026 Jose Santiago Echevarria. All rights reserved.
+
+Cairn ("the Software") is part of the research work of Jose Santiago Echevarria
+("the Author") on deterministic, auditable orchestration of AI coding agents.
+
+1. Grant to AidFinder. The Author grants AidFinder ("the Licensee"), including its
+   employees and contractors acting on its behalf, a non-exclusive, non-transferable,
+   royalty-free license to use, copy, and modify the Software for the Licensee's
+   internal purposes, including running it on the Licensee's own repositories,
+   systems, and accounts.
+
+2. No other rights. No other person or organization receives any right to the
+   Software. Any other use, including use by or for a third party, redistribution,
+   sublicensing, sale, publication of the source code, or offering the Software or a
+   derivative of it as a product or service, requires a separate written license
+   agreement with the Author.
+
+3. Derivatives. Modifications made by the Licensee remain subject to this license.
+   Every copy and derivative must keep this license and the AUTHORS.md notice.
+
+4. Research rights. The Author keeps all rights to the Software and to the research
+   it embodies, including the right to publish the methods, designs, and results.
+   Nothing in this license transfers ownership of the Software or of that research.
+
+5. Termination. This license ends automatically if its terms are breached. On
+   termination the Licensee stops using the Software and deletes its copies.
+
+6. Third-party components. Dependencies the Software uses are licensed by their own
+   authors under their own terms; this license does not change those terms.
+
+7. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+   ANY CLAIM, DAMAGES, OR OTHER LIABILITY ARISING FROM, OUT OF, OR IN CONNECTION WITH
+   THE SOFTWARE OR ITS USE.
+
+For a license agreement covering any use not granted above, contact the Author.
