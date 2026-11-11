@@ -45,5 +45,6 @@ Each is fixed, and each exploit is now a test that must stay blocked
 
 ## Reporting a problem
 
-Report a vulnerability privately to the author, Jose Santiago Echevarria, rather than in a public issue.
+Report a vulnerability privately to the author, Jose Santiago Echevarria, at
+jose.santiago.echevarria@outlook.com, rather than in a public issue.
 Include the version, the command, and the smallest repository that reproduces it.

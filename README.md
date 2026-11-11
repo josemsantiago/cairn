@@ -43,7 +43,7 @@ link to the draft.
 | 2. Size and route | Each subtask's reach is estimated from the repository, and the routing rules pick an agent and a model. | A signed route decision with every candidate and score |
 | 3. Write | Each subtask runs as its own `claude -p` session in the run's git worktree, with only the tools its agent is allowed. | The session's result in the journal |
 | 4. Check | Your tests and checks, plus a read-only reviewer session, must agree. A reject gets one rework with the reasons; a second goes to a person. | A signed gate decision with each verdict and reason |
-| 5. Accept | After the last wave, a final gate checks every checklist item against the whole change, and the tests run once more. | A signed gate decision per run |
+| 5. Accept | After the last wave, a final gate checks every checklist item against the whole change, and the tests must pass on that final tree. | A signed gate decision per run |
 | 6. Deliver | The exact tree that was tested and reviewed is committed to `cairn/<run-id>` and, with `--draft-pr`, opened as a draft against your branch. | A signed delivery decision |
 | 7. Report | Claude Code shows the verdicts, cost, and decision ids; Jira, Slack, and Confluence get the outcome if configured. | Nothing new |
 
@@ -67,7 +67,7 @@ own worktree. Uncommitted changes in your checkout are not part of a run.
 | `cairn verify-ledger [--pubkey F]` | Re-check every hash and signature |
 | `cairn doctor` / `cairn discover --aws` | Check every connection; list repositories and the AWS account, read-only |
 
-Every command takes `--repo DIR`.
+Commands that work on a repository take `--repo DIR`; `discover` takes `--root DIR`.
 
 ## Configuration
 
@@ -200,7 +200,7 @@ Copyright (c) 2026 Jose Santiago Echevarria. All rights reserved. AidFinder is l
 to use, copy, and modify Cairn for its internal purposes under the terms in
 [LICENSE](LICENSE). Any other use, including by any other person or organization,
 redistribution, or offering Cairn as a service, requires a separate written license
-agreement with the author.
+agreement with the author. Contact: jose.santiago.echevarria@outlook.com
 
 ## Acknowledgements
 

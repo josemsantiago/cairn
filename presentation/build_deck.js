@@ -73,7 +73,7 @@ tb(s, "An orchestrator for software-engineering agents that you can reproduce, a
 tb(s, "The model writes the code. A program makes every other decision, records it, and can explain it afterward.",
   { x: 0.95, y: 4.65, w: 8.3, h: 0.9, fontSize: 14, color: MUTE });
 tb(s, "Technical overview", { x: 0.95, y: 6.4, w: 6, h: 0.4, fontSize: 13, bold: true, color: LIGHT });
-tb(s, "\u00a9 2026 Jose Santiago Echevarria. Research work, licensed to AidFinder; other use requires a license agreement.",
+tb(s, "\u00a9 2026 Jose Santiago Echevarria (jose.santiago.echevarria@outlook.com). Research work, licensed to AidFinder; other use requires a license agreement.",
   { x: 0.95, y: 6.85, w: 11, h: 0.3, fontSize: 10, italic: true, color: MUTE });
 s.addNotes("The name stands for Coordinated Agents with Inspectable, Replayable Nodes, and a cairn is also the stack of stones that marks a trail, which is what the decision ledger is for a run. Cairn takes an engineering request, or an event such as a new vulnerability, and turns it into reviewed and fully tracked work. The talk follows one thread: what goes wrong when AI agents run real engineering work, why it keeps going wrong, how Cairn is built to fix it, what it looks like running on its own, and how much you can trust it.");
 
@@ -581,7 +581,7 @@ s.addNotes("Bring this up before anyone forces you to. Stating the limits plainl
 
 // ===================== 23. STATUS =====================
 s = p.addSlide(); header(s, 5, "Where the project stands today");
-[["223", "automated tests passing", TEAL], ["19", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["226", "automated tests passing", TEAL], ["19", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 0.6 + i * 4.1;
   rect(s, x, 1.85, 3.85, 1.75, PANEL);
   tb(s, st[0], { x: x + 0.3, y: 1.98, w: 3.3, h: 0.95, fontSize: 50, bold: true, color: st[2] });
