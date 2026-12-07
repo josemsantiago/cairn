@@ -615,4 +615,4 @@ qa.forEach((c, i) => {
 });
 s.addNotes("Invite questions and let these six back you up. Most questions about why the system did something are best answered by querying a real run, so offer to pull up a ledger entry live. For depth beyond these answers, point people to the research and design-decision documents in the repository.");
 
-p.writeFile({ fileName: "/Users/josesantiagoechevarria/Agent/cairn/Cairn-Technical-Overview.pptx" }).then((f) => console.log("WROTE", f));
+p.writeFile({ fileName: require("path").join(__dirname, "..", "Cairn-Technical-Overview.pptx") }).then((f) => console.log("WROTE", f));
