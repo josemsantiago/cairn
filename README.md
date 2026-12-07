@@ -19,6 +19,7 @@ by AidFinder; any other use requires a license agreement. See
 ## Quick start
 
 ```bash
+git clone https://github.com/josemsantiago/cairn.git && cd cairn
 pip install -e .            # Python 3.11+
 cairn install-skill         # adds /cairn to Claude Code for you (--project for the repository)
 gh auth login               # for draft pull requests
