@@ -25,8 +25,8 @@ runs the `cairn` commands and reports back.
 |---|---|
 | "Run this through Cairn", or `/cairn <task>` | The full flow below |
 | "How is it going?" | `cairn log` |
-| "Stop it" | `cairn stop` |
-| "Continue", "try again" | `cairn run --resume <run-id>` |
+| "Stop it" | `cairn stop` (it refuses when no run is going) |
+| "Continue", "try again" | `cairn run --resume <run-id>`. If it says the run is still running, it is: show `cairn log` instead |
 | "Why did it pick, pass, or reject that?" | `cairn show <run-id>`, then `cairn explain <decision-id>` |
 | "I checked s1, accept it" | `cairn run --resume <run-id> --accept s1` |
 | "Give it more budget" | `cairn run --resume <run-id> --budget-usd <n>` |
@@ -73,6 +73,11 @@ Every repository command takes `--repo <dir>`; run from the repository's top fol
    - `failed`: the error, then `cairn doctor`; resume once it is fixed.
    - A `pr_reason` saying a person must push means the change touches CI, hooks, or
      agent settings. It is committed on the branch; the person reviews and pushes it.
+   - A `pr_reason` ending "the branch is pushed" means only the pull request failed
+     (usually `gh` is not logged in or the remote is not on GitHub). The work is safe
+     on the remote branch; the person opens the pull request, or fixes `gh auth login`
+     and resumes.
+   Exit codes: 0 passed; 2 any other run status; 1 a usage or Cairn error; 130 interrupted.
 6. **Explain.** For any "why", run `cairn explain <decision-id>` and read it back in
    plain words. Decision ids are in the report and in `cairn show`.
 
@@ -100,7 +105,7 @@ cost less; the routing rules already pick the smallest model that fits.
 | no sandbox found | On Linux, install bubblewrap; or use `--sandbox container` with Podman or Docker and an image |
 | the sandbox did not hide Cairn's state | Stop. Do not retry with `--no-sandbox`; report it to the person |
 | the worktree is gone | Start a new run |
-| journal row not written by this run, or .git link was changed | Stop and tell the person: code under test tried to interfere with the run |
+| journal row not written by this run, or .git link was changed | Stop and tell the person: code under test tried to interfere with the run. The run is marked and cannot be resumed; start a new one |
 | output rejected | The agent did not return the expected format; the gate escalated. Resume or rerun |
 | a gh or git push failure in `pr_reason` | `gh auth login`, then resume; the commit is kept |
 | Jira, Slack, or Confluence not sent | `cairn doctor` shows which setting is missing |

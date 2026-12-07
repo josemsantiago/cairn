@@ -13,6 +13,8 @@ being judged influence the judgment, or reach anything it should not?
 | Agent code persists or spreads | Writes go only to the run's worktree, temp folders, and Cairn's own cache folder, never your home's shared caches; no local sockets such as Docker or DNS; every command's process group ends with it |
 | Agent code hijacks Cairn's git | Git is pinned to the folder recorded at worktree creation, with no hooks or filesystem monitors; a changed `.git` link stops the run |
 | A late change slips past review | What is committed must be the exact tree that was tested and reviewed |
+| A second driver corrupts a run | One process holds the run's lock; a resume of a run still going is refused; the ledger appends in one transaction, so two runs on one repository take turns |
+| A forged journal row is replayed | The journal refuses rows it did not write, marks the run tainted, and refuses to resume it |
 | A change runs code once pushed | Changes to CI, hooks, agent settings, CODEOWNERS, or `cairn.toml` are committed locally and need a person to push |
 | The reviewer is misled | The diff is read with `--text`, fenced with a random id, never truncated (too big goes to a person); reviewer instructions come only from your own agents folder |
 | A repository steers the sessions | Sessions load only your user settings, no MCP connectors, no auto memory, and the repository's CLAUDE.md as text from the starting commit; `cairn.toml` cannot turn the sandbox off, open the network, or pass environment variables, and `cairn plan` shows the commands it sets before you approve a run |
@@ -42,6 +44,11 @@ sandbox, Docker and DNS through local sockets, a planted build-cache file, a non
 folder name disabling the profile, and a leftover process changing files after review.
 Each is fixed, and each exploit is now a test that must stay blocked
 (`tests/test_isolation.py`).
+
+A third review ran two runs at once, killed sessions mid-flight, resumed runs
+underneath live ones, and retried trigger handlers. It found a forked hash chain, a
+resume race, a paid session lost to a budget stop, and duplicated trigger decisions.
+Each is fixed and tested the same way.
 
 ## Reporting a problem
 

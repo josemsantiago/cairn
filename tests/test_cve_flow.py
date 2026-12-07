@@ -1,3 +1,5 @@
+import pytest
+
 from cairn.app import default_stack
 from cairn.durable import DurableRunner
 from cairn.integrations import Issue, JiraIssue, SecurityAlert, StubGitHub, StubJira
@@ -117,3 +119,23 @@ def test_repo_with_path_traversal_is_rejected():
     res = handler.handle(_adv(repo="acme/api/../../../x"))
     assert res.action == "escalated"
     assert not any(c[0] == "create_branch" for c in gh.calls)
+
+
+def test_a_retried_delivery_mints_no_second_decision(tmp_path):
+    """A transient failure inside the handler replays its decisions instead of re-deciding."""
+    from cairn.retry import TransientError
+    handler, gh, jira, stack = _handler(tmp_path)
+    calls = {"n": 0}
+    real = handler._branch
+
+    def flaky(*a, **kw):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise TransientError("network blip")
+        return real(*a, **kw)
+    handler._branch = flaky
+    with pytest.raises(TransientError):
+        handler.handle(_adv())
+    res = handler.handle(_adv())
+    routes = [r for r in stack.ledger.query(decision_type="route")]
+    assert res.action == "draft_pr_opened" and len(routes) == 2, [r.decision_id for r in routes]

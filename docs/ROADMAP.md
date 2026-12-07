@@ -92,7 +92,10 @@ Original scope:
 - Checked live end to end, including a crash and resume.
 
 Also done: `--sandbox container` (Podman or Docker) for the commands Cairn runs, with
-the repository's image, no network, no capabilities, and a read-only root.
+the repository's image, no network, no capabilities, and a read-only root. A third
+end-to-end review (concurrent runs, stop and resume under load, trigger retries) is
+fixed and tested: ledger appends in one transaction, a per-run lock, journal-before-
+charge, journaled trigger decisions, a tainted-run marker, Ctrl-C cleanup.
 
 Next: a live run against real Jira, Confluence, and Slack workspaces; the signing key in
 a key manager; a model-backed decomposer behind the existing hook, with the coverage

@@ -181,17 +181,16 @@ class CVEHandler:
                 checks=[PolicyCheck(name="field_validation", outcome="fail",
                                     detail="unsafe: " + ",".join(bad))],
                 external_ids={}, tier=RetentionTier.T1)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             return CVEResult(adv.advisory_id, "escalated", reachable=False,
                              review_required=True, decision_ids=decisions,
                              explanation=f"Rejected: malformed advisory fields ({', '.join(bad)}).")
 
         # Route the reachability assessment to a read-only security specialist.
-        route_assess = self.router.route(RouteRequest(
+        route_assess = self._decide(idem + ":route:assess", lambda: self.router.route(RouteRequest(
             run_id=run_id, domain="security", action="verify", band="moderate",
             subtask_id="assess", untrusted=True, trace_id=trace_id,
-            evidence_nodes=(event_id,)))
+            evidence_nodes=(event_id,))))
         decisions.append(route_assess.decision_id)
 
         assessment = self.runner.step(idem + ":assess", lambda: self.assess(adv))
@@ -207,7 +206,6 @@ class CVEHandler:
                 checks=[PolicyCheck(name="reachability", outcome="pass",
                                     detail="not reachable; no code change")],
                 external_ids={}, tier=RetentionTier.T1)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             self._notify(adv, f"CVE {adv.advisory_id}: not reachable in {adv.repo}; "
                               "no remediation opened.", f"{idem}:notify:noaction")
@@ -226,7 +224,6 @@ class CVEHandler:
                 run_id, trace_id, adv, q, verdict="REMEDIATE:escalated_injection",
                 checks=[PolicyCheck(name="injection_signals", outcome="fail", detail=kinds)],
                 external_ids={"review_required": "true"}, tier=RetentionTier.T2)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             self._notify(adv, f"CVE {adv.advisory_id}: advisory text carries injection "
                               f"signals ({kinds}); escalated for human review.",
@@ -237,15 +234,15 @@ class CVEHandler:
                                           f"signals ({kinds}) and not acted on autonomously."))
 
         # Route and produce the patch, then admit it through the gate.
-        route_patch = self.router.route(RouteRequest(
+        route_patch = self._decide(idem + ":route:patch", lambda: self.router.route(RouteRequest(
             run_id=run_id, domain="code", action="write", band="small",
             subtask_id="patch", untrusted=True, required_verbs=("edit",),
-            trace_id=trace_id, evidence_nodes=(assert_id,)))
+            trace_id=trace_id, evidence_nodes=(assert_id,))))
         decisions.append(route_patch.decision_id)
         patch = self.runner.step(idem + ":patch", lambda: self.make_patch(adv))
 
-        gate_rec = self.gate.evaluate(patch, run_id=run_id, subtask_id="patch",
-                                      trace_id=trace_id)
+        gate_rec = self._decide(idem + ":gate:patch", lambda: self.gate.evaluate(
+            patch, run_id=run_id, subtask_id="patch", trace_id=trace_id))
         decisions.append(gate_rec.decision_id)
         if gate_rec.verdict_token != "GATE:pass":
             self._notify(adv, f"CVE {adv.advisory_id}: patch failed verification "
@@ -266,7 +263,6 @@ class CVEHandler:
             rec = self._remediation_record(
                 run_id, trace_id, adv, q, verdict="REMEDIATE:escalated_for_approval",
                 checks=list(branch_authz.checks), external_ids={}, tier=RetentionTier.T2)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             self._notify(adv, f"CVE {adv.advisory_id}: remediation needs human approval "
                               f"({branch_authz.reason}).", f"{idem}:notify:approval")
@@ -288,7 +284,6 @@ class CVEHandler:
             external_ids={"branch": branch_name, "pr": str(pr_number),
                           "jira": adv.tracking_jira or "", "review_required": "true"},
             tier=RetentionTier.T2)
-        self.ledger.append(rec)
         decisions.append(rec.decision_id)
 
         outcome_id = f"{run_id}:pr"
@@ -296,8 +291,11 @@ class CVEHandler:
                            label=f"draft PR #{pr_number}")
         self.prov.add_edge(rec.decision_id, outcome_id, ProvEdgeKind.CAUSAL_DEPENDENCE)
 
-        if adv.tracking_jira:
-            self.runner.step(f"{idem}:notify:pr", lambda: self._post_pr(adv, pr_number))
+        if adv.tracking_jira:  # one journaled step per write, so a retry never comments twice
+            self.runner.step(f"{idem}:notify:pr:comment", lambda: (self.jira.comment(
+                adv.tracking_jira, f"Cairn opened draft PR #{pr_number} for {adv.advisory_id}."), "sent")[1])
+            self.runner.step(f"{idem}:notify:pr:link", lambda: (self.jira.link_pr(
+                adv.tracking_jira, f"{adv.repo}#{pr_number}"), "sent")[1])
 
         return CVEResult(
             adv.advisory_id, "draft_pr_opened", reachable=True, review_required=True,
@@ -322,8 +320,26 @@ class CVEHandler:
                                        body=body, draft=True)
         return pr.number
 
+    def _decide(self, key: str, fn):
+        """A decision made once per advisory. On a retry, crash-restart, or redelivery
+        the recorded decision replays; nothing mints a second id for the same step."""
+        return DecisionRecord.model_validate(
+            self.runner.step(key, lambda: fn().model_dump(mode="json")))
+
     def _remediation_record(self, run_id, trace_id, adv, q, *, verdict, checks,
                             external_ids, tier) -> DecisionRecord:
+        """Build, journal, and append the remediation decision for `verdict`."""
+        idem = idempotency_key(adv.advisory_id, adv.repo, adv.base_sha)
+        return self._decide(idem + ":remediate:" + verdict.split(":", 1)[1], lambda: self._appended(
+            self._build_remediation(run_id, trace_id, adv, q, verdict=verdict, checks=checks,
+                                    external_ids=external_ids, tier=tier)))
+
+    def _appended(self, rec: DecisionRecord) -> DecisionRecord:
+        self.ledger.append(rec)
+        return rec
+
+    def _build_remediation(self, run_id, trace_id, adv, q, *, verdict, checks,
+                           external_ids, tier) -> DecisionRecord:
         self._seq += 1
         did = f"{run_id}:remediate:{self._seq}"
         rec = DecisionRecord(
@@ -349,12 +365,6 @@ class CVEHandler:
             return "sent"
 
         self.runner.step(key, _post)
-
-    def _post_pr(self, adv: CVEAdvisory, pr_number: int) -> str:
-        self.jira.comment(adv.tracking_jira,
-                          f"Cairn opened draft PR #{pr_number} for {adv.advisory_id}.")
-        self.jira.link_pr(adv.tracking_jira, f"{adv.repo}#{pr_number}")
-        return "sent"
 
     def _explain(self, adv, route_assess, gate_rec, rec, pr_number, merge_reason) -> str:
         return "\n".join([

@@ -78,10 +78,12 @@ class Ledger:
         path: str = ":memory:",
         signing_key: "Ed25519PrivateKey | None" = None,
     ) -> None:
-        self._db = sqlite3.connect(path)
+        # isolation_level=None: no implicit transactions, so append() can hold one
+        # explicit BEGIN IMMEDIATE around read-prev-hash and insert. Two processes
+        # writing one ledger then take turns instead of forking the chain.
+        self._db = sqlite3.connect(path, timeout=30, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(_SCHEMA)
-        self._db.commit()
         self._signing_key = signing_key
 
     def close(self) -> None:
@@ -98,6 +100,17 @@ class Ledger:
         body). It is stored encrypted and can be shredded later; the record
         proper stays low-PII by design (summaries + hashes, not raw values).
         """
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            return self._append_locked(record, sensitive)
+        except BaseException:
+            if self._db.in_transaction:
+                self._db.rollback()
+            raise
+
+    def _append_locked(
+        self, record: DecisionRecord, sensitive: Optional[dict[str, Any]]
+    ) -> DecisionRecord:
         row = self._db.execute(
             "SELECT entry_hash FROM decisions ORDER BY seq DESC LIMIT 1"
         ).fetchone()
@@ -116,6 +129,7 @@ class Ledger:
         ).fetchone()
         if existing is not None:
             if existing["body_json"] == body_json:
+                self._db.execute("COMMIT")
                 return record
             raise LedgerError(f"conflicting re-append for {record.decision_id}")
 
@@ -160,7 +174,7 @@ class Ledger:
                 self._db.execute(
                     "INSERT INTO blobs VALUES (?,?)", (record.decision_id, ciphertext)
                 )
-            self._db.commit()
+            self._db.execute("COMMIT")
         except sqlite3.IntegrityError as e:
             self._db.rollback()
             raise LedgerError(f"duplicate decision_id: {record.decision_id}") from e
@@ -234,12 +248,18 @@ class Ledger:
 
     def shred(self, decision_id: str) -> None:
         """Erase a record's sensitive payload. The hash chain still verifies."""
-        self._db.execute("DELETE FROM keyring WHERE decision_id=?", (decision_id,))
-        self._db.execute("DELETE FROM blobs WHERE decision_id=?", (decision_id,))
-        self._db.execute(
-            "UPDATE decisions SET shredded=1 WHERE decision_id=?", (decision_id,)
-        )
-        self._db.commit()
+        self._db.execute("BEGIN IMMEDIATE")  # all three or none: a half-shredded record lies
+        try:
+            self._db.execute("DELETE FROM keyring WHERE decision_id=?", (decision_id,))
+            self._db.execute("DELETE FROM blobs WHERE decision_id=?", (decision_id,))
+            self._db.execute(
+                "UPDATE decisions SET shredded=1 WHERE decision_id=?", (decision_id,)
+            )
+            self._db.execute("COMMIT")
+        except BaseException:
+            if self._db.in_transaction:
+                self._db.rollback()
+            raise
 
     # --- integrity ---------------------------------------------------------
 

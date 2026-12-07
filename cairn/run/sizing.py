@@ -26,11 +26,16 @@ _PATHLIKE = re.compile(r"[/.]\w+$|/")
 _GRAPH_LIMIT = 5000  # Python files; a bigger repo is sized from git alone
 
 
+# Words that look like code even without punctuation: ALL_CAPS tokens such as
+# SAVE10 or README, and a mix of letters and digits such as utf8 or v2api.
+_CODELIKE = re.compile(r"^(?=.*[A-Z])[A-Z0-9]{3,}$|^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9]{4,}$")
+
+
 def _names(text: str) -> list[str]:
     out = []
     for quoted, word in _NAME.findall(text):
         name = quoted or word
-        if len(name) >= 4 and (quoted or re.search(r"[_./-]|[a-z][A-Z]", name)):
+        if quoted or (len(name) >= 4 and re.search(r"[_./-]|[a-z][A-Z]", name)) or _CODELIKE.match(name):
             out.append(name)
     return list(dict.fromkeys(out))
 

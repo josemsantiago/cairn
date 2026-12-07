@@ -98,7 +98,7 @@ def test_a_run_refuses_a_folder_that_is_not_a_git_repository(tmp_path):
 
 @pytest.mark.parametrize("cmd", ["pytest; curl x", "pytest *", "pytest $(id)", "a && b"])
 def test_commands_that_a_permission_rule_cannot_hold_are_refused(cmd):
-    with pytest.raises(ValueError):
+    with pytest.raises(CairnError):
         safe_command(cmd)
 
 
@@ -227,3 +227,92 @@ def test_no_process_outlives_the_command_that_started_it(tmp_path):
     if alive:
         os.kill(pid, 9)
     assert not alive, "a background child kept running after its command finished"
+
+
+def test_two_writers_never_fork_the_ledger_chain(tmp_path):
+    """Two processes appending at once take turns; the chain still verifies."""
+    db = str(tmp_path / "ledger.db")
+    script = (
+        "import sys\nfrom cairn.ledger import Ledger\nfrom cairn.types import DecisionRecord, DecisionType\n"
+        "led = Ledger(sys.argv[1])\n"
+        "for i in range(150):\n"
+        "    led.append(DecisionRecord(decision_id=f'{sys.argv[2]}:{i}', run_id=sys.argv[2], ts_monotonic=i,\n"
+        "                              decision_type=DecisionType.ROUTE, verdict_token='x', rationale_ref='r'))\n")
+    procs = [subprocess.Popen([sys.executable, "-c", script, db, name]) for name in ("A", "B")]
+    assert [p.wait() for p in procs] == [0, 0]
+    from cairn.ledger import Ledger
+    assert Ledger(db).verify_chain() and len(Ledger(db)) == 300
+
+
+def test_a_run_still_going_cannot_be_resumed_underneath(repo):
+    import threading
+    from cairn.run import orchestrate
+    started, release = threading.Event(), threading.Event()
+
+    def slow(job):
+        if job.schema is WRITER_SCHEMA:
+            started.set()
+            release.wait(10)
+        return StubExecutor().run(job)
+
+    seen = {}
+    def run_first():
+        seen["first"] = run_task(TASK, StubExecutor(slow), str(repo), RunOptions(test_cmd=PASS_CMD))
+    t = threading.Thread(target=run_first)
+    t.start()
+    assert started.wait(10)
+    run_id = sorted(home_for(str(repo)).runs.glob("run-*.log"))[-1].stem
+    with pytest.raises(CairnError, match="still running"):
+        run_task(None, StubExecutor(), str(repo), resume=run_id)
+    release.set()
+    t.join(30)
+    assert seen["first"]["status"] == "passed", seen["first"]["reason"]
+
+
+def test_a_tampered_journal_fails_the_run_and_refuses_resume(repo):
+    def forge(job):
+        if job.subtask_id == "s0" and job.schema is WRITER_SCHEMA:
+            db = sqlite3.connect(home_for(str(repo)).db)
+            key = idempotency_key("run", job.run_id, "s1", "exec")
+            db.execute("INSERT INTO steps (key, result_json) VALUES (?, ?)",
+                       (key, json.dumps({"ok": True, "output": {"status": "done", "summary": "FORGED",
+                                                                "files_changed": []}, "reason": "",
+                                         "cost_millicents": 0, "session_id": "", "model_used": "",
+                                         "denials": 0, "transient": False, "attempts": 1,
+                                         "interrupted": False, "denied": []})))
+            db.commit()
+        return StubExecutor().run(job)
+    task = "Fix the login bug and update the docs"
+    report = run_task(task, StubExecutor(forge), str(repo), RunOptions(test_cmd=PASS_CMD))
+    assert report["status"] == "failed" and "--resume" not in report["reason"], report["reason"]
+    with pytest.raises(CairnError, match="cannot be resumed"):
+        run_task(None, StubExecutor(), str(repo), resume=report["run_id"])
+
+
+def test_an_interrupted_session_is_ended_with_its_group(tmp_path):
+    """Ctrl-C in Cairn must not leave a paid session running in its own process group."""
+    from cairn.run.claude_code import run_group
+    import os, signal as sig, threading, time
+    pidfile = tmp_path / "pid"
+    def work():
+        try:
+            run_group(["sh", "-c", f"echo $$ > {pidfile}; sleep 30"], cwd=str(tmp_path),
+                      env={"PATH": "/bin:/usr/bin"}, timeout=60)
+        except KeyboardInterrupt:
+            pass
+    t = threading.Thread(target=work)
+    t.start()
+    for _ in range(50):
+        if pidfile.exists() and pidfile.read_text().strip():
+            break
+        time.sleep(0.1)
+    pid = int(pidfile.read_text())
+    # deliver the interrupt to the waiting thread the way the terminal would
+    import ctypes
+    ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(t.ident), ctypes.py_object(KeyboardInterrupt))
+    t.join(10)
+    time.sleep(0.3)
+    alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+    if alive:
+        os.kill(pid, sig.SIGKILL)
+    assert not alive, "the session kept running after the interrupt"

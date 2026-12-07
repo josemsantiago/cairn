@@ -30,6 +30,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional, Protocol
 
+from ..errors import CairnError
 from ..retry import TRANSIENT_HTTP
 
 READ_TOOLS = ("Read", "Grep", "Glob")
@@ -170,24 +171,28 @@ def run_group(argv: list[str], *, cwd: str, env: dict, timeout: int, stdin: str 
                             start_new_session=True)
     deadline = time.monotonic() + timeout
     feed: Optional[str] = stdin
-    while True:
-        try:
-            out, err = proc.communicate(input=feed, timeout=2)
-            _end_group(proc.pid)  # nothing the command started outlives it
-            return proc.returncode, out, err, ""
-        except subprocess.TimeoutExpired:
-            feed = None
-            why = ("stopped" if stop_file and os.path.exists(stop_file)
-                   else "timeout" if time.monotonic() > deadline else "")
-            if why:
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                    proc.wait(5)
-                except (ProcessLookupError, subprocess.TimeoutExpired):
-                    with contextlib.suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGKILL)
-                out, err = proc.communicate()
-                return None, out, err, why
+    try:
+        while True:
+            try:
+                out, err = proc.communicate(input=feed, timeout=2)
+                return proc.returncode, out, err, ""
+            except subprocess.TimeoutExpired:
+                feed = None
+                why = ("stopped" if stop_file and os.path.exists(stop_file)
+                       else "timeout" if time.monotonic() > deadline else "")
+                if why:
+                    try:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(5)
+                    except (ProcessLookupError, subprocess.TimeoutExpired):
+                        with contextlib.suppress(ProcessLookupError):
+                            os.killpg(proc.pid, signal.SIGKILL)
+                    out, err = proc.communicate()
+                    return None, out, err, why
+    finally:
+        # The session runs in its own process group, so a Ctrl-C in the terminal never
+        # reaches it; ending the group here means an interrupted run stops spending.
+        _end_group(proc.pid)
 
 
 _RULE_UNSAFE = set("*(),\n\r`$;&|<>")
@@ -196,7 +201,7 @@ _RULE_UNSAFE = set("*(),\n\r`$;&|<>")
 def safe_command(cmd: str) -> str:
     """A command that can go into a permission rule as written, or an error."""
     if not cmd.strip() or _RULE_UNSAFE & set(cmd):
-        raise ValueError(f"command {cmd!r} has characters a permission rule cannot hold; "
+        raise CairnError(f"command {cmd!r} has characters a permission rule cannot hold; "
                          "wrap it in a script or a package.json entry instead")
     return cmd.strip()
 
@@ -281,6 +286,8 @@ def parse_result(returncode: int, stdout: str, schema: dict) -> JobResult:
         text = stdout[-400:].lower()
         return JobResult(False, reason=f"exit {returncode}; output is not JSON",
                          transient=any(m in text for m in _TRANSIENT_MARKERS))
+    if not isinstance(data, dict):
+        return JobResult(False, reason=f"exit {returncode}; output is not a JSON object")
     usage = data.get("modelUsage") or {}
     meta = dict(
         cost_millicents=round(float(data.get("total_cost_usd") or 0.0) * 100_000),

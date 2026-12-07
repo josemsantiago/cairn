@@ -177,3 +177,17 @@ results must match CI, on shared build machines, or on a Mac for a VM boundary. 
 covers the commands Cairn runs; agent sessions keep Claude Code's sandbox. The
 container never gets the runtime's socket, the home folder, or Cairn's state, which a
 review showed is how a container stops being a sandbox.
+
+## D20 — One run, one driver; every decision journaled before it is charged
+
+An end-to-end review with concurrent runs found four ways two processes could
+corrupt one record: two writers forking the ledger's hash chain (each read the same
+previous hash), a resume racing a run still going in the same worktree, a budget stop
+losing a session that was paid for but not yet recorded, and a trigger handler
+retried after a transient failure minting a second decision for the same step. The
+fixes are structural, not advisory: the ledger appends inside one BEGIN IMMEDIATE
+transaction; a run holds a file lock for its whole life, so a second driver is refused;
+a session is journaled before its cost is charged; and every decision a trigger handler
+makes is a journaled step, so a retry, crash-restart, or redelivery replays it. A
+journal that was written to by anything else marks the run as tainted, and that run
+can never be resumed.

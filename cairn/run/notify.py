@@ -77,9 +77,13 @@ def notify(report: dict, repo: str, targets: Targets, clients: Optional[dict] = 
             def to_jira() -> None:
                 from ..integrations import jira_from_env
                 client = clients.get("jira") or jira_from_env()
-                client.comment(targets.jira, "\n".join(lines))
+
+                def write(part: str, fn) -> None:  # one journal step per Jira write
+                    journal.step(idempotency_key("notify", report["run_id"], "jira", part, outcome),
+                                 lambda: (fn(), True)[1])
+                write("comment", lambda: client.comment(targets.jira, "\n".join(lines)))
                 if report.get("pr"):
-                    client.link_pr(targets.jira, report["pr"])
+                    write("link", lambda: client.link_pr(targets.jira, report["pr"]))
             once("jira", to_jira)
 
     if targets.slack:

@@ -99,7 +99,8 @@ def state_root(env: Optional[dict] = None) -> Path:
 
 
 def home_for(repo: str) -> Home:
-    top = Path(repo).resolve()
+    """The state for the repository that contains `repo`, from any folder inside it."""
+    top = Path(git_top(repo) or repo).resolve()
     tag = hashlib.sha256(str(top).encode()).hexdigest()[:12]
     return Home(top, state_root() / f"{top.name}-{tag}")
 
@@ -133,7 +134,10 @@ def _new_key(data: Path) -> Ed25519PrivateKey:
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
                             serialization.NoEncryption())
-    fd = os.open(data / "signing.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    try:
+        fd = os.open(data / "signing.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        return _signing_key(data)  # another run created it first; use that one
     with os.fdopen(fd, "wb") as fh:
         fh.write(pem)
     (data / "signing.pub").write_bytes(key.public_key().public_bytes(

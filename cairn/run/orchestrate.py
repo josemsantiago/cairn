@@ -21,6 +21,7 @@ failed step, so `cairn run --resume` tries that step again and replays the rest.
 
 from __future__ import annotations
 
+import fcntl
 import getpass
 import textwrap
 import os
@@ -38,7 +39,7 @@ from typing import Callable, Optional
 
 from ..app import Stack, default_stack
 from ..canon import content_hash
-from ..durable import DurableRunner, idempotency_key
+from ..durable import DurableError, DurableRunner, idempotency_key
 from ..errors import CairnError
 from ..govern import Budget, BudgetExceeded, BudgetGuard
 from ..memory.store import Episode
@@ -78,7 +79,10 @@ class RunStopped(CairnError):
 def launch(executor: Executor, job: Job, emit: Callable[[str], None] = lambda m: None) -> JobResult:
     """Run one session, retrying transient failures. Costs of every try are summed."""
     def once() -> JobResult:
-        res = executor.run(job)
+        try:
+            res = executor.run(job)
+        except Exception as exc:  # a broken executor must not take the whole wave down
+            res = JobResult(False, reason=f"{type(exc).__name__}: {exc}")
         if res.transient:
             emit(f"{job.subtask_id}: {res.reason}; retrying with backoff")
         return res
@@ -282,14 +286,34 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
 
     On resume, `accept` names subtasks (or "acceptance") a person has reviewed and
     accepts despite a failed gate, and `budget_usd` replaces the recorded budget.
+    One process at a time may drive a given run; a second `cairn run --resume` of a
+    run still going is refused instead of racing it in the same worktree.
     """
     repo = require_repo(repo)
     home, key = open_home(repo)
+    run_id = resume or f"run-{uuid.uuid4().hex[:8]}"
+    lock_path = home.runs / f"{run_id}.lock"
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise CairnError(f"{run_id} is still running; use cairn stop first, or wait for it")
+    try:
+        return _run_task(task, executor, repo, home, key, run_id, opts, resume, on_event, accept, budget_usd)
+    finally:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def _run_task(task, executor, repo, home, key, run_id, opts, resume, on_event, accept, budget_usd) -> dict:
     stack = default_stack(home.db, signing_key=key)
     journal = DurableRunner(home.db, guard=True)
-    run_id = resume or f"run-{uuid.uuid4().hex[:8]}"
     if resume and accept and not journal.get(idempotency_key("run", run_id, "meta")):
         raise CairnError(f"no recorded run {resume}")
+    if resume and journal.get(idempotency_key("run", run_id, "tainted")):
+        raise CairnError(f"{run_id} stopped because its journal was written to by something else; "
+                         "it cannot be resumed, start a new run")
     log = home.runs / f"{run_id}.log"
     lock = threading.Lock()
 
@@ -344,6 +368,10 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
     task, work = meta["task"], meta["work"]
     pin(work, meta["gitdir"], meta["link"])
     if not Path(work).is_dir():
+        done = journal.get(idempotency_key("run", run_id, "pr", "commit"))
+        if done:
+            raise CairnError(f"{run_id} already finished; its work is on branch cairn/{run_id} "
+                             f"(cairn show {run_id} lists its decisions)")
         raise CairnError(f"the worktree for {run_id} is gone ({work}); start a new run")
     fields = {k: v for k, v in meta.items() if k in RunOptions.__dataclass_fields__}
     o = RunOptions(**{**fields, "budget_usd": float(budget_usd if budget_usd is not None
@@ -433,18 +461,22 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
                    settings, role_file(r["agent"]), session_env)
 
     def settle(sid: str, res: JobResult, step) -> dict:
-        """Charge a finished launch; record it, unless it failed transiently."""
-        charge(res.to_json())
+        """Record a finished launch, then charge it. A launch that failed transiently or
+        was interrupted is charged but not recorded, so resume tries it again."""
         if res.interrupted:
+            charge(res.to_json())
             raise RunStopped(f"{sid}: {res.reason}")
         if res.transient:
+            charge(res.to_json())
             raise RunStopped(f"{sid}: {res.reason}, still failing after {res.attempts} attempts")
         r = routes[sid]
         emit(f"{sid} {r['agent']} ({r['model']}): {res.output.get('status', 'failed') if res.ok else res.reason}"
              f", ${res.cost_millicents / _MILLICENTS_PER_USD:.2f}"
              + (f", {res.attempts} launches" if res.attempts > 1 else ""))
         parts = step if isinstance(step, tuple) else (step,)
-        return journal.step(idempotency_key("run", run_id, sid, *parts), res.to_json)
+        recorded = journal.step(idempotency_key("run", run_id, sid, *parts), res.to_json)
+        charge(recorded)  # after the record exists: a budget stop here still keeps the paid work
+        return recorded
 
     def gate(sid: str, result: dict, attempt: int = 1) -> dict:
         r, st = routes[sid], subs[sid]
@@ -459,6 +491,9 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
             verifiers.append(FunctionVerifier("review", "model-review",
                                               lambda _: _review(sid, st, out, attempt)))
         label = sid if attempt == 1 else f"{sid}.{attempt}"
+        prior = stack.ledger.get(f"{run_id}:gate:{label}:1")
+        if prior is not None:  # a crash landed between the ledger and the journal: the record stands
+            return _gate_row(prior)
         rec = VerificationGate(verifiers, min_pass=2).evaluate(out, run_id=run_id, subtask_id=label)
         rec.outcome.external_ids.update({
             "agent": r["agent"], "model_used": result["model_used"] or r["model"],
@@ -475,6 +510,12 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
         emit(f"{label} gate: {rec.outcome.status}" + (f" ({feedback.replace(chr(10), '; ')})" if feedback else ""))
         return {"decision": rec.decision_id, "verdict": rec.outcome.status, "feedback": feedback}
 
+    def _gate_row(rec: DecisionRecord) -> dict:
+        ids = rec.outcome.external_ids
+        feedback = "\n".join(f"{c.option}: {ids.get(f'reason:{c.option}', '')}"
+                             for c in rec.candidates if c.score < 1000)
+        return {"decision": rec.decision_id, "verdict": rec.outcome.status, "feedback": feedback}
+
     def _review(sid: str, st, out: dict, attempt: int = 1) -> VerifierResult:
         def launch_review(diff: str) -> dict:
             rr = _route(stack, run_id, "review", "falsify", routes[sid].get("band", "small"),
@@ -486,9 +527,10 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
                 stop_file=str(home.stop), settings=settings, role_file=role_file(rr["agent"]),
                 env=session_env), emit)
             if res.interrupted:
+                charge(res.to_json())
                 raise RunStopped(f"{sid} review: {res.reason}")
-            charge(res.to_json())
             if res.transient:
+                charge(res.to_json())
                 raise RunStopped(f"{sid} review: {res.reason}, still failing after {res.attempts} attempts")
             return res.to_json()
         key = idempotency_key("run", run_id, sid, "review", *(() if attempt == 1 else (attempt,)))
@@ -498,6 +540,7 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
             if problem:
                 return VerifierResult(GateOutcome.ESCALATE, problem, "model-review")
             res = journal.step(key, launch_review, diff)
+            charge(res)
         if not res["ok"]:
             return VerifierResult(GateOutcome.ESCALATE, f"review failed: {res['reason']}", "model-review")
         return VerifierResult(_VERDICTS[res["output"]["verdict"]], res["output"]["reason"], "model-review")
@@ -512,9 +555,10 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
                 stop_file=str(home.stop), settings=settings, role_file=role_file(rr["agent"]),
                 env=session_env), emit)
             if res.interrupted:
+                charge(res.to_json())
                 raise RunStopped(f"acceptance check: {res.reason}")
-            charge(res.to_json())
             if res.transient:
+                charge(res.to_json())
                 raise RunStopped(f"acceptance check: {res.reason}, still failing after {res.attempts} attempts")
             return res.to_json()
 
@@ -529,6 +573,7 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
                 if problem:
                     return VerifierResult(GateOutcome.ESCALATE, problem, "model-review")
                 res = journal.step(key, lambda: {**launch_check(diff), "tree": tree})
+                charge(res)
             if not res["ok"]:
                 return VerifierResult(GateOutcome.ESCALATE, f"check failed: {res['reason']}", "model-review")
             # The files reviewed, the files tested, and the files now on disk must be one tree.
@@ -598,6 +643,10 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
             # One rework, with the checkers' reasons. A second reject goes to a person.
             key2 = idempotency_key("run", run_id, sid, "exec", 2)
             result = journal.get(key2)
+            if result is None and sid in accept:
+                # A person reviewed the rejected work and accepts it: no rework is launched.
+                return {**_row(sid, subs[sid], routes[sid], journal.get(idempotency_key("run", run_id, sid, "exec"))),
+                        **overridden(sid, g)}
             if result is None:
                 if home.stop.exists():
                     raise BudgetExceeded("STOP file present")
@@ -658,6 +707,12 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
                 status, reason = "needs_review", f"acceptance: {acc['reason']}"
     except (BudgetExceeded, RunStopped) as exc:
         status, reason = "stopped", str(exc)
+    except DurableError as exc:  # the journal was written to by something else: do not resume
+        status, reason = "failed", f"{exc}; this run must not be resumed, start a new one"
+        try:  # a marker the resume path refuses; a pre-forged marker refuses it just the same
+            journal.step(idempotency_key("run", run_id, "tainted"), lambda: {"reason": str(exc)})
+        except DurableError:
+            pass
     except Exception as exc:  # anything unexpected: report it; the journal keeps what finished
         status, reason = "failed", f"{type(exc).__name__}: {exc}; continue with cairn run --resume {run_id}"
 
@@ -669,7 +724,7 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
             emit(f"draft PR: {pr['url']}")
         elif pr.get("reason"):
             emit(f"not delivered: {pr['reason']}")
-        if pr.get("committed") and not pr.get("needs_person"):
+        if pr.get("url") or (pr.get("committed") and not o.draft_pr):
             _git(repo, "worktree", "remove", "--force", work)  # the branch keeps the work
     emit(f"{run_id} {status}{': ' + reason if reason else ''}; "
          f"cost ${guard.spent()['millicents'] / _MILLICENTS_PER_USD:.2f}")
@@ -685,7 +740,8 @@ def run_task(task: Optional[str], executor: Executor, repo: str = ".",
             "ledger": home.db, "log": str(log), "pr": pr.get("url"),
             "branch": pr.get("branch") or (f"cairn/{run_id}" if meta.get("head") else None),
             "base": meta.get("base") or None, "pr_reason": pr.get("reason", ""),
-            "worktree": None if pr.get("committed") and not pr.get("needs_person") else work,
+            "worktree": None if pr.get("url") or (pr.get("committed") and not o.draft_pr) else work,
+            "pushed": bool(pr.get("pushed") or pr.get("url")),
             "sandbox": mode, "task": task,
             "note": ("Uncommitted changes in your checkout are not part of this run."
                      if meta.get("dirty_checkout") else "")}
@@ -837,7 +893,8 @@ def _deliver(stack: Stack, journal: DurableRunner, repo: str, run_id: str, task:
                                       detail=", ".join(touchy[:5])))
             why = (f"the change touches {', '.join(touchy[:3])}, which can run code once pushed; "
                    f"review the branch and push it yourself")
-            return {**_record_delivery(stack, run_id, checks, {"branch": branch, "reason": why}),
+            return {**_record_delivery(stack, run_id, checks,
+                                       {"branch": branch, "reason": why, "needs_person": True}),
                     "committed": True, "needs_person": True}
         journal.step(idempotency_key("run", run_id, "pr", "push"), push)
         try:
@@ -851,8 +908,13 @@ def _deliver(stack: Stack, journal: DurableRunner, repo: str, run_id: str, task:
                            repo, network=True)
     except (CairnError, OSError) as exc:
         committed = bool(journal.get(idempotency_key("run", run_id, "pr", "commit")))
-        return {**_record_delivery(stack, run_id, checks, {"branch": branch, "reason": str(exc)}),
-                "committed": committed}
+        pushed = bool(journal.get(idempotency_key("run", run_id, "pr", "push")))
+        where = ("the branch is pushed; open the pull request yourself" if pushed
+                 else "the work is committed on the branch; push it yourself" if committed
+                 else "nothing was committed")
+        return {**_record_delivery(stack, run_id, checks,
+                                   {"branch": branch, "reason": f"{exc}. {where}", "committed": committed, "pushed": pushed}),
+                "committed": committed, "pushed": pushed}
     url = out.strip().splitlines()[-1] if out.strip() else ""
     result = {**_record_delivery(stack, run_id, checks, {"branch": branch, "url": url}),
               "committed": True}
@@ -860,13 +922,20 @@ def _deliver(stack: Stack, journal: DurableRunner, repo: str, run_id: str, task:
 
 
 def _record_delivery(stack: Stack, run_id: str, checks: list, result: dict) -> dict:
-    # A failed attempt gets its own id, so a later successful resume can still record.
-    suffix = "" if result.get("url") else ":" + content_hash(result)[:8]
+    """Record what delivery did. The first record is `<run-id>:deliver`, the id the
+    commit message names; a later attempt after a resume gets a numbered id."""
+    did = f"{run_id}:deliver"
+    n = 1
+    while stack.ledger.get(did) is not None:
+        n += 1
+        did = f"{run_id}:deliver:{n}"
+    token = ("DELIVER:draft_pr" if result.get("url") else
+             "DELIVER:needs_person" if result.get("needs_person") else "DELIVER:not_opened")
     rec = DecisionRecord(
-        decision_id=f"{run_id}:deliver{suffix}", run_id=run_id, decision_type=DecisionType.DELIVER,
+        decision_id=did, run_id=run_id, decision_type=DecisionType.DELIVER,
         policy=PolicyRef(rule_id="autonomy", rule_version="1", checks=checks),
-        verdict_token="DELIVER:draft_pr" if result.get("url") else "DELIVER:not_opened",
-        rationale_ref=f"{run_id}:deliver", tier=RetentionTier.T2)
-    rec.outcome.external_ids.update({k: v for k, v in result.items() if v})
+        verdict_token=token, rationale_ref=did, tier=RetentionTier.T2)
+    rec.outcome.status = "opened" if result.get("url") else "committed" if result.get("committed") else "not_committed"
+    rec.outcome.external_ids.update({k: str(v) for k, v in result.items() if v and k != "retryable"})
     stack.ledger.append(rec)
     return result

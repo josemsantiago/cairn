@@ -103,7 +103,6 @@ class SREHandler:
                                checks=[PolicyCheck(name="field_validation", outcome="fail",
                                                    detail=",".join(bad))],
                                external_ids={}, tier=RetentionTier.T1, trust=trust)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             return SREResult(check.check_id, False, "escalated", decision_ids=decisions,
                              explanation=f"Rejected: malformed check fields ({', '.join(bad)}).")
@@ -116,7 +115,6 @@ class SREHandler:
                                                    outcome="fail", detail=kinds)],
                                external_ids={"review_required": "true"},
                                tier=RetentionTier.T2, trust=trust)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             return SREResult(check.check_id, False, "escalated", decision_ids=decisions,
                              explanation=f"Escalated: check text flagged for injection ({kinds}).")
@@ -124,10 +122,10 @@ class SREHandler:
         event_id = f"{run_id}:event"
         self.prov.add_node(event_id, ProvNodeKind.EVENT, run_id=run_id,
                            label=f"SLO check {check.check_id}")
-        route = self.router.route(RouteRequest(
+        route = self._decide(idem + ":route:verify", lambda: self.router.route(RouteRequest(
             run_id=run_id, domain="sre", action="verify", band="small",
             subtask_id="verify", trace_id=run_id, untrusted=check.untrusted,
-            evidence_nodes=(event_id,)))
+            evidence_nodes=(event_id,))))
         decisions.append(route.decision_id)
 
         # A probe that times out is retried before anything is declared breached.
@@ -143,7 +141,6 @@ class SREHandler:
                                checks=[PolicyCheck(name="slo", outcome="pass",
                                                    detail=result["detail"])],
                                external_ids={}, tier=RetentionTier.T1, trust=trust)
-            self.ledger.append(rec)
             decisions.append(rec.decision_id)
             if check.jira_ticket:
                 self.runner.step(idem + ":note", lambda: self._note(check, result))
@@ -160,7 +157,6 @@ class SREHandler:
                            external_ids={"incident": incident or "",
                                          "review_required": "true"},
                            tier=RetentionTier.T2, trust=trust)
-        self.ledger.append(rec)
         decisions.append(rec.decision_id)
         outcome_id = f"{run_id}:incident"
         self.prov.add_node(outcome_id, ProvNodeKind.OUTCOME, run_id=run_id,
@@ -212,8 +208,25 @@ class SREHandler:
                                        f"SLO breach: {check.name} — {result['detail']}")
         return sub.key
 
+    def _decide(self, key: str, fn):
+        """A decision made once per check and day; a retry or redelivery replays it."""
+        return DecisionRecord.model_validate(
+            self.runner.step(key, lambda: fn().model_dump(mode="json")))
+
     def _record(self, run_id, check, *, verdict, checks, external_ids, tier,
                 trust=TrustLevel.TRUSTED):
+        """Build, journal, and append the decision for `verdict`."""
+        idem = idempotency_key(check.check_id, check.date)
+        return self._decide(idem + ":decide:" + verdict.split(":", 1)[1], lambda: self._appended(
+            self._build(run_id, check, verdict=verdict, checks=checks, external_ids=external_ids,
+                        tier=tier, trust=trust)))
+
+    def _appended(self, rec: DecisionRecord) -> DecisionRecord:
+        self.ledger.append(rec)
+        return rec
+
+    def _build(self, run_id, check, *, verdict, checks, external_ids, tier,
+               trust=TrustLevel.TRUSTED):
         self._seq += 1
         did = f"{run_id}:decide:{self._seq}"
         rec = DecisionRecord(

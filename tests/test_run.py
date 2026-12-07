@@ -279,3 +279,38 @@ def test_every_requirement_maps_to_a_subtask():
     assert covered == set(range(len(plan.checklist)))
     with pytest.raises(PlanError, match="no subtask covers"):
         Planner(decomposer=lambda t, cats: []).plan(task)
+
+
+def test_a_finished_run_cannot_be_resumed_but_says_where_its_work_is(repo):
+    first = run_task(TASK, _writing_stub(repo), str(repo), RunOptions(test_cmd=PASS_CMD))
+    with pytest.raises(Exception, match="already finished.*cairn/run-"):
+        run_task(None, StubExecutor(), str(repo), resume=first["run_id"])
+
+
+def test_a_failed_pull_request_says_the_branch_is_pushed(tmp_path, monkeypatch):
+    repo, origin = _git_repo(tmp_path)
+    gh = tmp_path / "bin" / "gh"
+    gh.parent.mkdir()
+    gh.write_text(f"#!{sys.executable}\nimport sys\nprint('no GitHub host', file=sys.stderr)\nsys.exit(1)\n")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{gh.parent}:{__import__('os').environ['PATH']}")
+    report = run_task(TASK, _writing_stub(repo), str(repo), RunOptions(test_cmd=PASS_CMD, draft_pr=True))
+    record = Ledger(home_for(str(repo)).db).get(f"{report['run_id']}:deliver")
+    assert report["pushed"] and "branch is pushed" in report["pr_reason"], report["pr_reason"]
+    assert record is not None and record.verdict_token == "DELIVER:not_opened"
+
+
+def test_stop_refuses_when_nothing_is_running_and_clears_a_stale_stop(repo, capsys):
+    home = home_for(str(repo))
+    home.data.mkdir(parents=True, exist_ok=True)
+    home.stop.touch()
+    assert main(["stop", "--repo", str(repo)]) == 1
+    assert not home.stop.exists(), "a stale STOP file would halt the next run"
+    report = run_task(TASK, StubExecutor(), str(repo), RunOptions(test_cmd=PASS_CMD))
+    assert report["status"] == "passed", report["reason"]
+
+
+def test_size_estimate_recognises_code_like_words(repo):
+    from cairn.run.sizing import _names
+    (repo / "README.md").write_text("# app\n")
+    assert _names("Document the SAVE10 code in the README") == ["SAVE10", "README"]

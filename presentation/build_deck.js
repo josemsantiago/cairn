@@ -581,7 +581,7 @@ s.addNotes("Bring this up before anyone forces you to. Stating the limits plainl
 
 // ===================== 23. STATUS =====================
 s = p.addSlide(); header(s, 5, "Where the project stands today");
-[["226", "automated tests passing", TEAL], ["19", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
+[["236", "automated tests passing", TEAL], ["19", "subsystems behind typed interfaces", NAVY], ["0", "open security findings", GREEN]].forEach((st, i) => {
   const x = 0.6 + i * 4.1;
   rect(s, x, 1.85, 3.85, 1.75, PANEL);
   tb(s, st[0], { x: x + 0.3, y: 1.98, w: 3.3, h: 0.95, fontSize: 50, bold: true, color: st[2] });

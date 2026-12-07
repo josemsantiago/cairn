@@ -56,3 +56,17 @@ def test_confluence_pages_escape_what_they_publish():
                       send=lambda *a: sent.append(a) or {"_links": {"webui": "/x"}})
     page.create_page("ENG", "Run", ["<script>alert(1)</script>"])
     assert "&lt;script&gt;" in sent[0][3]["body"]["storage"]["value"]
+
+
+def test_a_failed_link_does_not_repost_the_comment_on_resume(tmp_path):
+    class FlakyJira(FakeJira):
+        def link_pr(self, key, url):
+            if not any(c[0] == "link-failed" for c in self.calls):  # the first try fails, later ones work
+                self.calls.append(("link-failed", key, url))
+                raise RuntimeError("Jira is down")
+            super().link_pr(key, url)
+    jira = FlakyJira()
+    first = notify(REPORT, str(tmp_path), Targets(jira="PROJ-123"), {"jira": jira})
+    second = notify(REPORT, str(tmp_path), Targets(jira="PROJ-123"), {"jira": jira})
+    assert first["jira"].startswith("not sent") and second["jira"] == "sent"
+    assert [c[0] for c in jira.calls].count("comment") == 1, jira.calls

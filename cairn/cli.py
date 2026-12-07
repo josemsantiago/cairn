@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import signal
 import sys
 from pathlib import Path
 
@@ -107,6 +109,8 @@ def _print(report: dict, as_json: bool) -> None:
         print(f"cost ${report['cost_usd']:.2f}   ledger {report['ledger']}")
     if report.get("pr") or report.get("pr_reason"):
         print(f"draft PR {report.get('pr') or 'not opened: ' + report['pr_reason']}")
+        if report.get("pr_reason") and report.get("branch"):
+            print(f"branch {report['branch']}{' (pushed)' if report.get('pushed') else ''}")
     elif report.get("status") == "passed" and report.get("branch"):
         print(f"branch {report['branch']} (compare with: git diff {report.get('base') or 'HEAD'}...{report['branch']})")
     if report.get("worktree"):
@@ -183,9 +187,19 @@ def _run(args: argparse.Namespace) -> int:
         image=_pick(args, cfg, "image"),
         network_domains=list(cfg.get("network_domains", [])))
     progress = None if args.quiet else (lambda line: print(line, file=sys.stderr, flush=True))
-    report = run_task(args.task, executor, args.repo, opts, resume=args.resume,
-                      on_event=progress, accept=tuple(args.accept or ()),
-                      budget_usd=args.budget_usd if args.resume else None)
+    # A SIGTERM (a closed terminal, a job scheduler) ends like Ctrl-C: sessions are
+    # stopped, nothing half-done is recorded, and the run can be resumed.
+    def _term(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
+    try:
+        report = run_task(args.task, executor, args.repo, opts, resume=args.resume,
+                          on_event=progress, accept=tuple(args.accept or ()),
+                          budget_usd=args.budget_usd if args.resume else None)
+    except KeyboardInterrupt:
+        print("\ninterrupted; sessions were stopped. Continue with cairn run --resume <run-id>",
+              file=sys.stderr)
+        return 130
     targets = Targets(
         jira=args.jira, slack=bool(_pick(args, cfg, "slack", cfg.get("notify_slack", False))),
         slack_channel=_pick(args, cfg, "slack_channel", cfg.get("notify_slack_channel")),
@@ -201,8 +215,17 @@ def _stop(args: argparse.Namespace) -> int:
     from .run.state import open_home
 
     home, _ = open_home(args.repo)
+    logs = sorted(home.runs.glob("*.log"), key=lambda f: f.stat().st_mtime) if home.runs.is_dir() else []
+    last = logs[-1].read_text().rstrip().splitlines()[-1:] if logs else []
+    # The run's last line is "<time> <run-id> <status>...": only that line ends a run.
+    ended = bool(last) and re.search(rf"^\S+ {re.escape(logs[-1].stem)} (passed|needs_review|stopped|failed)\b", last[0])
+    if not last or ended:
+        home.stop.unlink(missing_ok=True)  # a stale STOP would halt the next run
+        print("no run is going; nothing to stop")
+        return 1
     home.stop.touch()
-    print("Cairn will end the current session and stop. Continue with cairn run --resume <run-id>.")
+    print(f"Cairn will end the current session and stop {logs[-1].stem}. "
+          f"Continue with cairn run --resume {logs[-1].stem}.")
     return 0
 
 
@@ -234,13 +257,17 @@ def _discover(args: argparse.Namespace) -> int:
     report: dict = {"repos": [r.__dict__ for r in discover_repos(args.root)]}
     if args.aws:
         try:
-            from .discover.cloud import AwsReadOnly
-            import boto3  # noqa: F401
-            report["aws"] = AwsReadOnly(profile=args.aws_profile,
-                                        region=args.aws_region or "us-east-1").inventory()
-        except ImportError:
-            from .discover.cloud import AwsCli
-            report["aws"] = AwsCli(profile=args.aws_profile, region=args.aws_region).inventory()
+            try:
+                from .discover.cloud import AwsReadOnly
+                import boto3  # noqa: F401
+                report["aws"] = AwsReadOnly(profile=args.aws_profile,
+                                            region=args.aws_region or "us-east-1").inventory()
+            except ImportError:
+                from .discover.cloud import AwsCli
+                report["aws"] = AwsCli(profile=args.aws_profile, region=args.aws_region).inventory()
+        except Exception as exc:  # expired SSO, no credentials, no CLI: one line, not a traceback
+            last = str(exc).strip().splitlines()[-1:] or [str(exc)]
+            raise CairnError(f"aws: {last[0][:200]} (try `aws sso login`, then `cairn doctor`)") from exc
     print(json.dumps(report, indent=2, default=str))
     return 0
 
@@ -251,7 +278,7 @@ def _show(args: argparse.Namespace) -> int:
     run_id = args.run_id or (recs[-1].run_id if recs else None)
     rows = [r for r in recs if r.run_id == run_id]
     if not rows:
-        print("no decisions recorded")
+        print("[]" if args.json else (f"no run {args.run_id}" if args.run_id else "no runs yet"))
         return 1
     if args.json:
         print(json.dumps([r.model_dump(mode="json") for r in rows], indent=2))
